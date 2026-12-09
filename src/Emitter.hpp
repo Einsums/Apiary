@@ -43,6 +43,8 @@ struct EmitOptions {
     std::string              register_function_name;
     /// path used to discover .clang-format
     std::string              source_path_for_format;
+    /// run clang-format over the output (false: emit the emitter's own layout)
+    bool                     format = true;
     /// headers the bindings refer to (emitted as #include "...")
     std::vector<std::string> source_includes;
     /// Python-binding library target (defaults to Pybind11).
@@ -53,13 +55,14 @@ struct EmitOptions {
 ///
 /// Output is post-clang-format using the project's .clang-format if one is
 /// found via `opts.source_path_for_format`; otherwise LLVM style is used.
+/// With `opts.format` false it is left as the emitter lays it out.
 ///
 /// @param module_ The IR module to emit bindings for.
 /// @param opts Emit configuration (output shape, target, formatting path, includes).
-/// @return The emitted, clang-formatted C++ binding source.
+/// @return The emitted C++ binding source, clang-formatted unless `opts.format` is false.
 std::string emit(Module const &module_, EmitOptions const &opts);
 
-/// @brief One generated shard: its output path and its formatted contents.
+/// @brief One generated shard: its output path and its contents (formatted unless `EmitOptions::format` is false).
 struct ShardFile {
     std::string path;
     std::string content;

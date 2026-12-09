@@ -362,6 +362,16 @@ if(EINSUMS_WITH_TESTS OR CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
                     "$<TARGET_FILE:apiary>"
                     "${CMAKE_CURRENT_SOURCE_DIR}/include"
         )
+        # --no-format: the unformatted TU (single and sharded) carries the same
+        # code; given a clang-format of apiary's own LLVM, formatting it
+        # reproduces the formatted output byte for byte.
+        find_program(APIARY_CLANG_FORMAT clang-format HINTS "${LLVM_TOOLS_BINARY_DIR}")
+        add_test(NAME apiary_no_format
+            COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_no_format.sh"
+                    "$<TARGET_FILE:apiary>"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+                    "$<$<BOOL:${APIARY_CLANG_FORMAT}>:${APIARY_CLANG_FORMAT}>"
+        )
         # The examples/mathx docs pipeline end to end (C++ + Python frontends ->
         # merge -> render with content). Needs the binary; the Python pipeline
         # runs the bundled scripts.

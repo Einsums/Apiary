@@ -32,6 +32,14 @@ include_guard(GLOBAL)
 set(APIARY_HELPERS_DIR "${CMAKE_CURRENT_LIST_DIR}" CACHE INTERNAL
     "Directory containing ApiaryHelpers.cmake and ApiaryRun.cmake")
 
+# The optional apiary_add_bindings keywords this copy of the helpers accepts, so a consumer that
+# allows a range of apiary versions can pass one only where it exists. A global property, because
+# the helpers may be included from apiary's own directory (add_subdirectory), where a variable would
+# not reach the consumer, and a cache entry would outlive a downgrade to helpers that lack it:
+#   get_property(_features GLOBAL PROPERTY APIARY_ADD_BINDINGS_FEATURES)
+#   if("NO_FORMAT" IN_LIST _features)
+set_property(GLOBAL PROPERTY APIARY_ADD_BINDINGS_FEATURES NO_FORMAT)
+
 # The binding-library choice (APIARY_BACKEND, APIARY_STABLE_ABI), finding it
 # (apiary_find_backend) and creating modules with it. A file of its own because
 # it ships with the annotations, for consumers that have no tool.
@@ -360,6 +368,7 @@ endfunction()
 #       BACKEND         pybind11|nanobind    # binding library the TU targets
 #                                            # (apiary --target); default APIARY_BACKEND
 #       BINDING                              # emit the binding TU (+ stub)
+#       NO_FORMAT                            # leave the binding TU unformatted (--no-format)
 #       DOCS_JSON                            # emit the docs-json (Python surface)
 #       CPP_DOCS_JSON                        # emit the docs-json (C++ surface)
 #       OUT_BINDING <v>  OUT_STUB <v>  OUT_DOCS_JSON <v>  OUT_CPP_DOCS_JSON <v>
@@ -388,6 +397,10 @@ endfunction()
 #       filenames follow from n alone, so nothing runs at configure time and
 #       this works in add_subdirectory mode. n <= 1 means a single TU.
 #
+# NO_FORMAT skips the clang-format pass over the binding TU. The code is the same, only laid out as
+# the emitter writes it; for a large module that pass is most of the generation time, so a build
+# whose generated TUs only a compiler reads should set it.
+#
 # Set at most one. NUM_TU is the one to reach for when apiary is built as part
 # of the same build; MAX_DEFS_PER_TU auto-sizes but costs a configure-time run
 # of the tool over every header.
@@ -400,7 +413,7 @@ function(apiary_add_bindings)
     # check. Only for a module whose annotations are genuinely all behind a
     # disabled configuration - reach for it after confirming that, not to
     # silence a failure.
-    cmake_parse_arguments(_A "BINDING;DOCS_JSON;CPP_DOCS_JSON;ALLOW_EMPTY"
+    cmake_parse_arguments(_A "BINDING;DOCS_JSON;CPP_DOCS_JSON;ALLOW_EMPTY;NO_FORMAT"
         "REGISTER_FUNCTION;MODULE;OUTPUT_DIR;OUTPUT_NAME;CXX_STANDARD;MAX_DEFS_PER_TU;NUM_TU;BACKEND;OUT_BINDING;OUT_STUB;OUT_DOCS_JSON;OUT_CPP_DOCS_JSON"
         "HEADERS;SOURCE_INCLUDES;DEPENDS_TARGETS;EXTRA_FLAGS;EXTRA_DEPENDS" ${ARGN})
 
@@ -555,10 +568,15 @@ function(apiary_add_bindings)
         if(_A_ALLOW_EMPTY)
             set(_allow_empty_flag --allow-empty)
         endif()
+        set(_no_format_flag "")
+        if(_A_NO_FORMAT)
+            set(_no_format_flag --no-format)
+        endif()
 
         set(_apiary_argv
             ${_shard_flags}
             ${_allow_empty_flag}
+            ${_no_format_flag}
             --target ${_A_BACKEND}
             --module ${_A_MODULE}
             --register-function ${_A_REGISTER_FUNCTION}

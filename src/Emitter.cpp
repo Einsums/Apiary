@@ -3085,7 +3085,7 @@ std::string emit(Module const &module_, EmitOptions const &opts) {
 
     os << "}\n";
 
-    return format_cpp(buffer, opts.source_path_for_format);
+    return opts.format ? format_cpp(buffer, opts.source_path_for_format) : buffer;
 }
 
 // ===== Sharded emission ===================================================
@@ -3507,7 +3507,7 @@ std::vector<ShardFile> emit_shards(Module const &module_, EmitOptions const &opt
             os << "}\n";
         }
 
-        files.push_back({shard_path(base_output_path, k), format_cpp(buffer, opts.source_path_for_format)});
+        files.push_back({shard_path(base_output_path, k), opts.format ? format_cpp(buffer, opts.source_path_for_format) : buffer});
     }
 
     return files;

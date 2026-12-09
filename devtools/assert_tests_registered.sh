@@ -37,6 +37,7 @@ readonly EXPECTED=(
     apiary_nanobind_golden
     apiary_pyi_golden
     apiary_shard
+    apiary_no_format
     apiary_example_mathx
     apiary_properties
     apiary_compile_check

@@ -153,6 +153,13 @@ llvm::cl::opt<int> g_num_tu("num-tu",
                                            "--max-defs-per-tu. 0 (default) emits a single TU."),
                             llvm::cl::cat(g_tool_category), llvm::cl::init(0));
 
+llvm::cl::opt<bool> g_no_format("no-format",
+                                llvm::cl::desc("Write the binding TU as the emitter lays it out, without running clang-format "
+                                               "over it. The code is the same, only its whitespace and the side its const "
+                                               "qualifiers sit on differ. clang-format is most of the run time for a large "
+                                               "module, so a build that only compiles the output should pass this."),
+                                llvm::cl::cat(g_tool_category), llvm::cl::init(false));
+
 llvm::cl::opt<bool> g_report_defs("report-defs",
                                   llvm::cl::desc("Print to stdout the number of binding statements (.def/.value/...) "
                                                  "this module would emit, the emit-unit count, and the largest single "
@@ -511,6 +518,7 @@ int main(int argc, char const **argv) {
     opts.module_name            = g_module_name;
     opts.register_function_name = g_register_fn;
     opts.source_path_for_format = g_output_path.empty() ? std::string("generated.cpp") : g_output_path;
+    opts.format                 = !g_no_format;
     opts.target                 = g_target;
     for (std::string const &p : g_source_includes) {
         opts.source_includes.push_back(p);
