@@ -98,7 +98,9 @@ macro(apiary_find_backend)
     endif()
 
     if(_apiary_fb_backend STREQUAL "nanobind")
-        if(NOT COMMAND nanobind_add_module)
+        # The command is global but nanobind_VERSION is scoped to the directory that found the
+        # package, so a sibling directory sees the one without the other: find it again then.
+        if(NOT COMMAND nanobind_add_module OR NOT DEFINED nanobind_VERSION)
             # nanobind installs its CMake package inside the Python package, not under a prefix
             # find_package searches, so ask the interpreter where.
             execute_process(
@@ -119,7 +121,8 @@ macro(apiary_find_backend)
                                 "${_apiary_fb_found} at ${nanobind_DIR}.")
         endif()
     else()
-        if(NOT COMMAND pybind11_add_module)
+        # As for nanobind: pybind11_VERSION is directory-scoped, the command is not.
+        if(NOT COMMAND pybind11_add_module OR NOT DEFINED pybind11_VERSION)
             find_package(pybind11 CONFIG REQUIRED)
         endif()
         set(_apiary_fb_found "${pybind11_VERSION}")

@@ -586,8 +586,19 @@ if(EINSUMS_WITH_TESTS OR CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
                             "${CMAKE_CXX_COMPILER}"
                 )
                 set_tests_properties(apiary_module_removal PROPERTIES TIMEOUT 900)
+                # apiary_find_backend called from two sibling directories: the second
+                # sees the library's command but not its version variable, and must
+                # find it again rather than fail its version checks. Configure only.
+                add_test(NAME apiary_backend_sibling
+                    COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_backend_sibling.sh"
+                            "${CMAKE_CURRENT_SOURCE_DIR}"
+                            "${CMAKE_COMMAND}"
+                            "${Python_EXECUTABLE}"
+                            "${CMAKE_GENERATOR}"
+                            "${CMAKE_CXX_COMPILER}"
+                )
             else()
-                message(STATUS "apiary: pybind11 not importable - skipping apiary_examples and apiary_module_removal tests")
+                message(STATUS "apiary: pybind11 not importable - skipping apiary_examples, apiary_module_removal and apiary_backend_sibling tests")
             endif()
 
             # The same examples and the same test scripts, built against
