@@ -6,7 +6,7 @@
 // APIARY_TRAMPOLINE. Exercises: an abstract class with a pure, an ordinary and
 // a noexcept virtual, called from C++; a bound subclass without a trampoline,
 // which shares the hierarchy's holder; a trampolined grandchild that inherits
-// virtuals through it; a holder that keeps Python objects alive from C++; and
+// virtuals through it; an argument taken by rvalue reference; a holder that keeps Python objects alive from C++; and
 // a class template.
 
 #pragma once
@@ -23,6 +23,8 @@
 #else
 namespace std {
 using size_t = decltype(sizeof 0);
+template <typename T>
+T &&move(T &);
 class string {
   public:
     string(char const *);
@@ -53,6 +55,7 @@ struct APIARY_EXPOSE APIARY_TRAMPOLINE Creature {
     APIARY_EXPOSE virtual int legs() const { return 4; }
     APIARY_EXPOSE virtual void feed(int grams) { eaten += grams; }
     APIARY_EXPOSE virtual int tag() const noexcept { return 7; }
+    APIARY_EXPOSE virtual std::string chew(std::string &&bone) { return std::move(bone); }
 
     APIARY_EXPOSE int eaten;
 };
@@ -69,6 +72,9 @@ APIARY_EXPOSE inline int feed_twice(Creature &c, int grams) {
     c.feed(grams);
     return c.eaten;
 }
+
+/// Hand it a bone from C++, as a temporary.
+APIARY_EXPOSE inline std::string give_bone(Creature &c) { return c.chew(std::string("bone")); }
 
 struct APIARY_EXPOSE Hound : Creature {
     APIARY_EXPOSE Hound() = default;

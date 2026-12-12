@@ -1631,6 +1631,10 @@ bool holds_nested_classes(BoundClass const &cls) {
 // local class overriding each of `overrides` to call the Python subclass's
 // method when it has one, and the C++ one (or, for a pure virtual, an error)
 // when not. Parameters are named a0, a1, ... so no parameter name can clash.
+// Both backends' override macros use the arguments once, in the Python call
+// or else the base call, so a parameter taken by value or by rvalue reference
+// is passed on with std::move: a move-only one could not be passed otherwise,
+// and an rvalue reference would not bind to the named lvalue.
 void emit_trampoline(llvm::raw_string_ostream &os, std::string const &concrete_type, std::vector<BoundMethod> const &overrides,
                      Backend const &b) {
     if (b.is_nanobind()) {
@@ -1649,7 +1653,10 @@ void emit_trampoline(llvm::raw_string_ostream &os, std::string const &concrete_t
         std::string         args;
         for (std::size_t i = 0; i < m.params.size(); ++i) {
             params += (i == 0 ? "" : ", ") + m.params[i].type + " a" + std::to_string(i);
-            args += ", a" + std::to_string(i);
+            std::string const &type = m.params[i].type;
+            bool const         lvalue =
+                !type.empty() && type.back() == '&' && type.compare(type.size() - std::min<std::size_t>(type.size(), 2), 2, "&&") != 0;
+            args += lvalue ? ", a" + std::to_string(i) : ", std::move(a" + std::to_string(i) + ")";
         }
         os << "        " << m.return_type << " " << m.name << "(" << params << ")" << (m.is_const ? " const" : "") << m.ref_qualifier
            << (m.specifiers.noexcept_spec.empty() ? "" : " " + m.specifiers.noexcept_spec) << " override {\n";
