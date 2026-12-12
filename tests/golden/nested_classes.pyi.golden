@@ -18,6 +18,14 @@ class Transform:
     def weigh(self, item: Transform.Item) -> int:
         """Weigh an item."""
         ...
+    def weigh_or_default(self, item: Transform.Item = ...) -> int:
+        """Weigh an item, a default one if none is given: the default is converted
+        when this method is registered, so Item must be registered first.
+        """
+        ...
+    def start(self, phase: Transform.Step.Phase = ...) -> int:
+        """Start at a phase of a step."""
+        ...
     class Step:
         class Phase(enum.IntEnum):
             Start = 0
@@ -28,6 +36,14 @@ class Transform:
         class Detail:
             level: int
             def __init__(self) -> None: ...
+            @staticmethod
+            def at(level: int, note: Transform.Step.Detail.Note = ...) -> Transform.Step.Detail:
+                """Make a detail at the given level."""
+                ...
+            class Note:
+                """Three levels deep, so each enclosing block names its class object apart."""
+                def __init__(self) -> None: ...
+
 
 
     class Item:

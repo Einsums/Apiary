@@ -5,10 +5,10 @@
 
 // Nested classes bind in their parent's scope, as C++ scopes them, so two
 // classes may each have an `Item`. Exercises: two same-named nested classes,
-// a nested class with its own nested enum, a class nested two deep, methods
-// taking and returning nested types (which need the nested class registered
-// before the method's .def), and a nested class whose parent is hidden,
-// which binds at module scope.
+// a nested class with its own nested enum, classes nested two and three
+// deep, methods taking and returning nested types, defaults of a nested type
+// (which need the nested class registered before the method's .def), and a
+// nested class whose parent is hidden, which binds at module scope.
 
 #pragma once
 
@@ -26,16 +26,30 @@ struct APIARY_EXPOSE Transform {
         APIARY_EXPOSE Phase phase = Phase::Start;
 
         struct APIARY_EXPOSE Detail {
+            /// Three levels deep, so each enclosing block names its class object apart.
+            struct APIARY_EXPOSE Note {
+                APIARY_EXPOSE Note() = default;
+            };
+
             APIARY_EXPOSE Detail() = default;
 
             APIARY_EXPOSE int level = 3;
+
+            /// Make a detail at the given level.
+            APIARY_EXPOSE static Detail at(int level, Note note = Note{}) {
+                Detail d;
+                d.level = level;
+                return d;
+            }
         };
     };
 
     struct APIARY_EXPOSE Item {
-        APIARY_EXPOSE Item() = default;
+        // A constructor, not a default member initializer: C++ does not let an
+        // enclosing class's default argument use the latter.
+        APIARY_EXPOSE Item() : weight(1) {}
 
-        APIARY_EXPOSE int weight = 1;
+        APIARY_EXPOSE int weight;
     };
 
     APIARY_EXPOSE Transform() = default;
@@ -45,6 +59,13 @@ struct APIARY_EXPOSE Transform {
 
     /// Weigh an item.
     APIARY_EXPOSE int weigh(Item const &item) const { return item.weight; }
+
+    /// Weigh an item, a default one if none is given: the default is converted
+    /// when this method is registered, so Item must be registered first.
+    APIARY_EXPOSE int weigh_or_default(Item const &item = Item{}) const { return item.weight; }
+
+    /// Start at a phase of a step.
+    APIARY_EXPOSE int start(Step::Phase phase = Step::Phase::Finish) const { return static_cast<int>(phase); }
 };
 
 struct APIARY_EXPOSE Basket {

@@ -1532,9 +1532,21 @@ bool scopes_nested_enums(BoundClass const &cls) {
 // declaration — pybind11 errors at import time on unknown bases, so
 // silently filtering keeps the user from having to slap
 // APIARY_NO_BASES on every class with internal-only inheritance.
+void emit_class(llvm::raw_string_ostream &os, BoundClass const &cls, std::unordered_set<std::string> const &bound_class_names,
+                Backend const &b, std::string const &mod_var, int depth = 0);
+
+// Whether a class's nested classes are registered inside its own block, in
+// its scope and before its methods: as for nested enums, except that a class
+// template has no single class object to hold them.
+bool holds_nested_classes(BoundClass const &cls) {
+    return scopes_nested_enums(cls) && !cls.is_template;
+}
+
+// `depth` is how deeply this class is nested inside the class blocks being
+// written, which names the variable its block holds the class object in.
 void emit_class_body(llvm::raw_string_ostream &os, BoundClass const &cls, std::string const &concrete_type, std::string const &py_name,
                      std::unordered_set<std::string> const &bound_class_names, TemplateArgBindings const &arg_bindings, Backend const &b,
-                     std::string const &mod_var) {
+                     std::string const &mod_var, int depth = 0) {
     DirectiveView const v(cls.directives);
 
     // A holder is a class_<> template argument under pybind11. nanobind has no
@@ -1616,8 +1628,22 @@ void emit_class_body(llvm::raw_string_ostream &os, BoundClass const &cls, std::s
         instance.qualified_name = concrete(e.qualified_name);
         scoped_enums.push_back(std::move(instance));
     }
-    if (!scoped_enums.empty()) {
-        os << "    {\n    auto cls = ";
+    // Nested classes go in the same block, for the same reason: a method's
+    // default argument of a nested type is converted when its .def runs.
+    std::vector<BoundClass const *> held_classes;
+    if (holds_nested_classes(cls)) {
+        for (auto const &n : cls.nested_classes) {
+            if (!is_hidden(n) && !n.is_external) {
+                held_classes.push_back(&n);
+            }
+        }
+    }
+    // Each level of nesting needs its own name: in `auto cls = ...(cls, ...)`
+    // the `cls` in the initializer is the new, uninitialized variable.
+    bool const        block = !scoped_enums.empty() || !held_classes.empty();
+    std::string const var   = depth == 0 ? std::string{"cls"} : "cls" + std::to_string(depth);
+    if (block) {
+        os << "    {\n    auto " << var << " = ";
     } else {
         os << "    ";
     }
@@ -1647,12 +1673,15 @@ void emit_class_body(llvm::raw_string_ostream &os, BoundClass const &cls, std::s
     }
     emit_doc_arg(os, cls);
     os << ")";
-    if (!scoped_enums.empty()) {
+    if (block) {
         os << ";\n";
         for (BoundEnum const &e : scoped_enums) {
-            emit_enum(os, e, b, "cls");
+            emit_enum(os, e, b, var);
         }
-        os << "    cls";
+        for (BoundClass const *n : held_classes) {
+            emit_class(os, *n, bound_class_names, b, var, depth + 1);
+        }
+        os << "    " << var;
     }
     os << "\n";
 
@@ -2037,7 +2066,7 @@ void emit_class_body(llvm::raw_string_ostream &os, BoundClass const &cls, std::s
             os << "    " << b.ns << "::implicitly_convertible<" << d->args.front() << ", " << concrete_type << ">();\n\n";
         }
     }
-    if (!scoped_enums.empty()) {
+    if (block) {
         os << "    }\n\n";
     }
 }
@@ -2057,7 +2086,7 @@ void emit_exception(llvm::raw_string_ostream &os, BoundClass const &cls, Backend
 }
 
 void emit_class(llvm::raw_string_ostream &os, BoundClass const &cls, std::unordered_set<std::string> const &bound_class_names,
-                Backend const &b, std::string const &mod_var) {
+                Backend const &b, std::string const &mod_var, int depth) {
     if (is_hidden(cls) || cls.is_external) {
         // External annotated classes are recorded only for cross-module
         // name resolution in the .pyi emitter. Their bindings live in
@@ -2090,12 +2119,12 @@ void emit_class(llvm::raw_string_ostream &os, BoundClass const &cls, std::unorde
             for (std::size_t i = 0; i < cls.template_param_names.size() && i < split.size(); ++i) {
                 bindings[cls.template_param_names[i]] = split[i];
             }
-            emit_class_body(os, cls, concrete, inst.py_name, bound_class_names, bindings, b, mod_var);
+            emit_class_body(os, cls, concrete, inst.py_name, bound_class_names, bindings, b, mod_var, depth);
         }
         return;
     }
 
-    emit_class_body(os, cls, cls.qualified_name, py_name_for(cls), bound_class_names, {}, b, mod_var);
+    emit_class_body(os, cls, cls.qualified_name, py_name_for(cls), bound_class_names, {}, b, mod_var, depth);
 }
 
 void emit_enum(llvm::raw_string_ostream &os, BoundEnum const &e, Backend const &b, std::string const &mod_var) {
@@ -2772,31 +2801,26 @@ void collect_nested_enums(BoundClass const &cls, std::vector<BoundEnum const *> 
     }
 }
 
-// Walk the class tree and collect every nested CLASS so the emitter can
-// produce ``py::class_<>`` blocks for them after the parent. Without
-// this, methods returning a nested type fail to bind ("unregistered
-// type") at import time.
+// Walk the class tree and collect every nested CLASS: all of them name
+// bound classes (for the bases a class_<> may list), and those their parent
+// does not hold are registered on their own, after their parents.
 //
-// Each comes with the scope it registers in: its parent's type object, so
-// Python sees ``Parent.Inner`` as C++ scopes it, where the parent is bound
-// as one class. A class template's nested class has no single parent
-// object, and a hidden, external or exception parent has none here, so
-// those register in the module (or submodule) like any other class.
+// A parent bound as one class registers its nested classes inside its own
+// block (emit_class_body), in its scope. A class template's nested class has
+// no single parent object, and a hidden, external or exception parent has
+// none here, so those register in the module (or submodule) like any other
+// class.
 struct NestedClass {
     BoundClass const *cls;
-    std::string       scope;
+    bool              held; // registered inside its parent's block
 };
 
 // NOLINTNEXTLINE(misc-no-recursion)
-void collect_nested_classes(BoundClass const &cls, Backend const &b, std::vector<NestedClass> &out) {
-    bool const scoped = scopes_nested_enums(cls) && !cls.is_template;
+void collect_nested_classes(BoundClass const &cls, std::vector<NestedClass> &out) {
+    bool const held = holds_nested_classes(cls);
     for (auto const &n : cls.nested_classes) {
-        std::string scope = submodule_var_name(submodule_path_for(n));
-        if (scoped) {
-            scope = b.is_nanobind() ? "nb::type<" + cls.qualified_name + ">()" : "py::type::of<" + cls.qualified_name + ">()";
-        }
-        out.push_back({&n, std::move(scope)});
-        collect_nested_classes(n, b, out);
+        out.push_back({&n, held && !is_hidden(n) && !n.is_external});
+        collect_nested_classes(n, out);
     }
 }
 
@@ -3105,7 +3129,7 @@ std::string emit(Module const &module_, EmitOptions const &opts) {
     std::vector<NestedClass>        all_nested_classes;
     for (auto const &c : module_.classes) {
         bound_class_names.insert(c.qualified_name);
-        collect_nested_classes(c, b, all_nested_classes);
+        collect_nested_classes(c, all_nested_classes);
     }
     for (NestedClass const &n : all_nested_classes) {
         bound_class_names.insert(n.cls->qualified_name);
@@ -3158,7 +3182,9 @@ std::string emit(Module const &module_, EmitOptions const &opts) {
     // referenced by a method signature to already be registered, and a
     // nested class registers in its parent's scope.
     for (NestedClass const &n : all_nested_classes) {
-        emit_class(os, *n.cls, bound_class_names, b, n.scope);
+        if (!n.held) {
+            emit_class(os, *n.cls, bound_class_names, b, submodule_var_name(submodule_path_for(*n.cls)));
+        }
     }
 
     std::set<std::string> const shared_names = shared_python_names(module_);
@@ -3237,12 +3263,12 @@ void push_unit(std::string text, std::string const &submodule_path, std::vector<
 // template instantiation as its own unit so a single heavily-instantiated
 // class can still be split across shards.
 void collect_class_units(BoundClass const &cls, std::unordered_set<std::string> const &bound_class_names, Backend const &b,
-                         std::vector<BodyUnit> &out, std::string const &scope = {}) {
+                         std::vector<BodyUnit> &out) {
     if (is_hidden(cls) || cls.is_external) {
         return;
     }
     std::string const path    = submodule_path_for(cls);
-    std::string const mod_var = scope.empty() ? submodule_var_name(path) : scope;
+    std::string const mod_var = submodule_var_name(path);
 
     if (DirectiveView(cls.directives).has("exception")) {
         std::string buf;
@@ -3298,7 +3324,7 @@ std::vector<BodyUnit> collect_body_units(Module const &module_, Backend const &b
     std::vector<NestedClass>        all_nested_classes;
     for (auto const &c : module_.classes) {
         bound_class_names.insert(c.qualified_name);
-        collect_nested_classes(c, b, all_nested_classes);
+        collect_nested_classes(c, all_nested_classes);
     }
     for (NestedClass const &n : all_nested_classes) {
         bound_class_names.insert(n.cls->qualified_name);
@@ -3331,7 +3357,9 @@ std::vector<BodyUnit> collect_body_units(Module const &module_, Backend const &b
         collect_class_units(c, bound_class_names, b, units);
     }
     for (NestedClass const &n : all_nested_classes) {
-        collect_class_units(*n.cls, bound_class_names, b, units, n.scope);
+        if (!n.held) {
+            collect_class_units(*n.cls, bound_class_names, b, units);
+        }
     }
 
     std::set<std::string> const shared_names = shared_python_names(module_);
