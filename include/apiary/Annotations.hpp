@@ -274,6 +274,21 @@
 /// ``throw einsums::TensorError("...")`` from C++) crosses the boundary cleanly.
 #define APIARY_EXCEPTION APIARY_DETAIL_ANNOTATE("exception")
 
+/// @brief Bind an enum of bit flags as a Python ``enum.Flag``.
+///
+/// Members combine with ``|``, ``&`` and ``~`` in Python, and a combination
+/// reaches C++ as its integer value cast to the enum. The codegen emits
+/// ``py::native_enum<E>(m, "name", "enum.Flag")`` (pybind11) or
+/// ``nb::enum_<E>(m, "name", nb::is_flag())`` (nanobind), and the stub
+/// declares the class an ``enum.Flag``.
+///
+/// @code
+///     enum class APIARY_EXPOSE APIARY_FLAG Access : unsigned {
+///         None = 0, Read = 1, Write = 2, Execute = 4,
+///     };
+/// @endcode
+#define APIARY_FLAG APIARY_DETAIL_ANNOTATE("flag")
+
 /// @brief Force-skip emission of base-class arguments to ``py::class_<>``.
 ///
 /// @note Usually unnecessary: by default the emitter only forwards bases that

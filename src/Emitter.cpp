@@ -2184,10 +2184,16 @@ void emit_enum(llvm::raw_string_ostream &os, BoundEnum const &e, Backend const &
     // against one runs under the other and one stub describes both: nanobind
     // makes one by default, and pybind11's native_enum (3.0 and later) makes
     // one where its older enum_ made a class of its own.
+    // APIARY_FLAG makes it an enum.Flag instead, under both.
+    bool const flag = has_directive(e, "flag");
     if (b.is_nanobind()) {
         os << "    " << b.ns << "::enum_<" << e.qualified_name << ">(" << mod_var << ", \"" << py << "\"";
+        if (flag) {
+            os << ", " << b.ns << "::is_flag()";
+        }
     } else {
-        os << "    " << b.ns << "::native_enum<" << e.qualified_name << ">(" << mod_var << ", \"" << py << "\", \"enum.Enum\"";
+        os << "    " << b.ns << "::native_enum<" << e.qualified_name << ">(" << mod_var << ", \"" << py << "\", \""
+           << (flag ? "enum.Flag" : "enum.Enum") << "\"";
     }
     emit_doc_arg(os, e);
     os << ")\n";

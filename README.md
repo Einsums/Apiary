@@ -117,6 +117,7 @@ production builds carry no overhead.
 |---|---|
 | `APIARY_RENAME("py_name")` | Override the Python identifier used for the binding. |
 | `APIARY_MODULE("submodule")` | Place the binding inside a Python submodule. Dotted names (`"tensor.algebra"`) request nested submodules. |
+| `APIARY_FLAG` | On an enum: bind it as a Python `enum.Flag`, whose members combine with `\|`, `&` and `~`. Iterating the class under nanobind also yields the zero and multi-bit members, which `enum.Flag` otherwise leaves out. |
 | `APIARY_EXCEPTION` | Bind the class as a Python exception via `py::register_exception<T>` instead of `py::class_<>`. C++ class must derive from `std::exception` (or compatible). pybind11-only. |
 
 ### Class options

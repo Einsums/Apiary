@@ -72,6 +72,7 @@ readonly CASES=(
     "fixture_nested_enums|nested_enums.hpp|nested_enums.cpp.golden"
     "fixture_nested_classes|nested_classes.hpp|nested_classes.cpp.golden"
     "fixture_deprecation|deprecation.hpp|deprecation.cpp.golden"
+    "fixture_flag_enums|flag_enums.hpp|flag_enums.cpp.golden"
 )
 
 # Run apiary over one fixture, writing the generated TU to $1.
