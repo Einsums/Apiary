@@ -631,11 +631,49 @@ std::string resolve(std::string const &py_type, NameMap const &names) {
 
 // ── Param / signature emission ──────────────────────────────────────────
 
+// Whether a type annotation admits None: ``Any``, ``object``, ``None``, or a
+// union with ``None`` as one of its top-level members (not ``list[int | None]``).
+bool admits_none(std::string const &annotation) {
+    if (annotation == "Any" || annotation == "object") {
+        return true;
+    }
+    int         depth = 0;
+    std::size_t start = 0;
+    for (std::size_t i = 0; i <= annotation.size(); ++i) {
+        char const c = i < annotation.size() ? annotation[i] : '|';
+        if (c == '[' || c == '(') {
+            ++depth;
+        } else if (c == ']' || c == ')') {
+            --depth;
+        } else if (c == '|' && depth == 0) {
+            std::string member = annotation.substr(start, i - start);
+            member.erase(0, member.find_first_not_of(' '));
+            member.erase(member.find_last_not_of(' ') + 1);
+            if (member == "None") {
+                return true;
+            }
+            start = i + 1;
+        }
+    }
+    return false;
+}
+
 // One parameter slot in a Python signature.
 struct PyParam {
     std::string name;
     std::string annotation;
     std::string default_value; // empty -> no default
+
+    // The annotation as the stub writes it. A ``None`` default on a type that
+    // does not admit None (a pointer, which binds as its pointee and takes
+    // None for null) widens it to ``T | None``: PEP 484 forbids the implicit
+    // Optional, and type checkers reject it.
+    [[nodiscard]] std::string written_annotation() const {
+        if (default_value == "None" && !admits_none(annotation)) {
+            return annotation + " | None";
+        }
+        return annotation;
+    }
 };
 
 // Pick a placeholder name for unnamed params so the stub stays valid
@@ -718,7 +756,7 @@ void emit_signature(std::ostringstream &os, std::vector<PyParam> const &params, 
         if (i == kw_only_from) {
             os << "*, ";
         }
-        os << params[i].name << ": " << params[i].annotation;
+        os << params[i].name << ": " << params[i].written_annotation();
         if (!params[i].default_value.empty()) {
             os << " = " << params[i].default_value;
         }
@@ -981,7 +1019,7 @@ std::vector<RenderedFunction> render_function(BoundFunction const &f, NameMap co
             if (i != 0) {
                 s << ", ";
             }
-            s << params[i].name << ": " << params[i].annotation;
+            s << params[i].name << ": " << params[i].written_annotation();
             if (!params[i].default_value.empty()) {
                 s << " = " << params[i].default_value;
             }
@@ -1419,7 +1457,7 @@ void emit_method_signature(std::ostringstream &os, BoundMethod const &m, NameMap
         if (params[i].annotation.empty()) {
             os << params[i].name; // bare ``self``
         } else {
-            os << params[i].name << ": " << params[i].annotation;
+            os << params[i].name << ": " << params[i].written_annotation();
             if (!params[i].default_value.empty()) {
                 os << " = " << params[i].default_value;
             }

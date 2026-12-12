@@ -44,7 +44,7 @@ def length(text: str = ...) -> int:
 def maybe(value: int | None = None) -> int:
     """Empty optional, which is None in Python."""
     ...
-def pointer(options: Options = None) -> int:
+def pointer(options: Options | None = None) -> int:
     """Null pointer, which is None in Python."""
     ...
 def scalar(x: float = ...) -> float:
