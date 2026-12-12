@@ -45,6 +45,9 @@ class APIARY_EXPOSE APIARY_NOCOPY Widget {
 
     APIARY_EXPOSE Widget(Widget const &) = delete;
 
+    // Hidden, but make() returns by value and both backends need a move.
+    APIARY_HIDE Widget(Widget &&) = default;
+
     /// Scale by one factor.
     APIARY_EXPOSE void scale(double factor);
 
