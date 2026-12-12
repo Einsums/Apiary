@@ -60,7 +60,8 @@ _ATTR_DEF = re.compile(r'(\w+)\.attr\("([^"]+)"\) = py::cpp_function\(')
 # the NEXT registration when this one's scope is not a plain variable (a nested
 # class's `py::type::of<Parent>()`), and reports that one under this one's start.
 _CLASS = re.compile(r'py::class_<[^;"]*?>\( ?(\w+), "([^"]+)"')
-_ENUM = re.compile(r'py::enum_<[^;"]*?>\( ?(\w+), "([^"]+)"')
+# pybind11 registers an enum with native_enum (a Python enum.Enum).
+_ENUM = re.compile(r'py::native_enum<[^;"]*?>\( ?(\w+), "([^"]+)"')
 # An APIARY_EXCEPTION class registers as an exception type, not a py::class_.
 _EXCEPTION = re.compile(r'py::register_exception<[^;"]*?>\( ?(\w+), "([^"]+)"')
 _SUBMODULE = re.compile(r'auto (\w+) = (\w+)\.def_submodule\("([^"]+)"\)')
@@ -143,10 +144,11 @@ PYBIND11_MODULE(m, m) {
   auto _sub_core = m.def_submodule("core");
   auto _sub_deep = _sub_core.def_submodule("deep");
 
-  py::enum_<ns::Layout>(m, "Layout").value("RowMajor", ns::Layout::RowMajor);
+  py::native_enum<ns::Layout>(m, "Layout", "enum.Enum").value("RowMajor", ns::Layout::RowMajor).finalize();
   {
     auto cls = py::class_<ns::Solver>(m, "Solver");
-    py::enum_<ns::Solver::Mode>(cls, "Mode").value("Fast", ns::Solver::Mode::Fast);
+    py::native_enum<ns::Solver::Mode>(
+        cls, "Mode", "enum.Enum").value("Fast", ns::Solver::Mode::Fast).finalize();
     cls.def("run", static_cast<void (ns::Solver::*)()>(&ns::Solver::run));
   }
   py::class_<ns::Solver::Report>(py::type::of<ns::Solver>(), "Report")

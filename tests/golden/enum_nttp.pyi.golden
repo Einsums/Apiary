@@ -10,7 +10,7 @@ import numpy
 import numpy.typing
 
 # %%submodule: 
-class Layout(enum.IntEnum):
+class Layout(enum.Enum):
     RowMajor = 0
     ColumnMajor = 1
 

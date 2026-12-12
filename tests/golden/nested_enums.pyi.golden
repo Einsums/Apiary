@@ -11,7 +11,7 @@ import numpy.typing
 
 # %%submodule: 
 class Reference:
-    class Kind(enum.IntEnum):
+    class Kind(enum.Enum):
         SpinOrbital = 0
         ClosedShell = 1
 
@@ -21,11 +21,11 @@ class Reference:
         ...
 
 class Transform:
-    class Kind(enum.IntEnum):
+    class Kind(enum.Enum):
         Similarity = 0
         Unitary = 1
 
-    class Order(enum.IntEnum):
+    class Order(enum.Enum):
         Forward = 0
         Backward = 1
 
@@ -36,7 +36,7 @@ class Transform:
         ...
 
 class Grid_float:
-    class Layout(enum.IntEnum):
+    class Layout(enum.Enum):
         Row = 0
         Column = 1
         Blocked = 4
@@ -49,7 +49,7 @@ class Grid_float:
         ...
 
 class Grid_double:
-    class Layout(enum.IntEnum):
+    class Layout(enum.Enum):
         Row = 0
         Column = 1
         Blocked = 4

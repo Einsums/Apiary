@@ -1938,7 +1938,7 @@ void emit_enum(std::ostringstream &os, BoundEnum const &e, std::string const &in
     if (is_hidden(e)) {
         return;
     }
-    os << indent << "class " << py_name_for(e) << "(enum.IntEnum):\n";
+    os << indent << "class " << py_name_for(e) << "(enum.Enum):\n";
     for (auto const &v : e.enumerators) {
         os << indent << "    " << v.name << " = " << v.value << "\n";
     }

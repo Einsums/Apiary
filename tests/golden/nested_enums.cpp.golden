@@ -5,6 +5,7 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/complex.h>
 #include <pybind11/functional.h>
+#include <pybind11/native_enum.h>
 #include <pybind11/numpy.h>
 #include <pybind11/operators.h>
 #include <pybind11/stl.h>
@@ -184,9 +185,10 @@ struct arg {
 PYBIND11_MODULE(fixture_nested_enums, m) {
     {
         auto cls = py::class_<einsums::fixture::Reference>(m, "Reference");
-        py::enum_<einsums::fixture::Reference::Kind>(cls, "Kind", R"einsums(How the reference is formed.)einsums")
+        py::native_enum<einsums::fixture::Reference::Kind>(cls, "Kind", "enum.Enum", R"einsums(How the reference is formed.)einsums")
             .value("SpinOrbital", einsums::fixture::Reference::Kind::SpinOrbital)
-            .value("ClosedShell", einsums::fixture::Reference::Kind::ClosedShell);
+            .value("ClosedShell", einsums::fixture::Reference::Kind::ClosedShell)
+            .finalize();
 
         cls.def(py::init<einsums::fixture::Reference::Kind>(), py::arg("kind") = einsums::fixture::Reference::Kind::SpinOrbital,
                 R"einsums(Make a reference of the given kind.)einsums")
@@ -195,15 +197,18 @@ PYBIND11_MODULE(fixture_nested_enums, m) {
 
     {
         auto cls = py::class_<einsums::fixture::Transform>(m, "Transform");
-        py::enum_<einsums::fixture::Transform::Kind>(cls, "Kind", R"einsums(The same name as Reference::Kind, in another class.)einsums")
+        py::native_enum<einsums::fixture::Transform::Kind>(cls, "Kind", "enum.Enum",
+                                                           R"einsums(The same name as Reference::Kind, in another class.)einsums")
             .value("Similarity", einsums::fixture::Transform::Kind::Similarity)
-            .value("Unitary", einsums::fixture::Transform::Kind::Unitary);
+            .value("Unitary", einsums::fixture::Transform::Kind::Unitary)
+            .finalize();
 
-        py::enum_<einsums::fixture::Transform::Order>(cls, "Order",
-                                                      R"einsums(An unscoped enum: its values are also class attributes.)einsums")
+        py::native_enum<einsums::fixture::Transform::Order>(cls, "Order", "enum.Enum",
+                                                            R"einsums(An unscoped enum: its values are also class attributes.)einsums")
             .value("Forward", einsums::fixture::Transform::Order::Forward)
             .value("Backward", einsums::fixture::Transform::Order::Backward)
-            .export_values();
+            .export_values()
+            .finalize();
 
         cls.def(py::init<einsums::fixture::Transform::Kind, einsums::fixture::Transform::Order>(),
                 py::arg("kind") = einsums::fixture::Transform::Kind::Similarity, py::arg("order") = einsums::fixture::Transform::Forward)
@@ -216,11 +221,13 @@ PYBIND11_MODULE(fixture_nested_enums, m) {
 
     {
         auto cls = py::class_<einsums::fixture::Grid<float>>(m, "Grid_float");
-        py::enum_<einsums::fixture::Grid<float>::Layout>(cls, "Layout", R"einsums(One per instantiation of Grid.)einsums")
+        py::native_enum<einsums::fixture::Grid<float>::Layout>(cls, "Layout", "enum.Enum",
+                                                               R"einsums(One per instantiation of Grid.)einsums")
             .value("Row", einsums::fixture::Grid<float>::Layout::Row)
             .value("Column", einsums::fixture::Grid<float>::Layout::Column)
             .value("Blocked", einsums::fixture::Grid<float>::Layout::Blocked)
-            .value("Tiled", einsums::fixture::Grid<float>::Layout::Tiled);
+            .value("Tiled", einsums::fixture::Grid<float>::Layout::Tiled)
+            .finalize();
 
         cls.def(py::init<>())
             .def("relayout",
@@ -232,11 +239,13 @@ PYBIND11_MODULE(fixture_nested_enums, m) {
 
     {
         auto cls = py::class_<einsums::fixture::Grid<double>>(m, "Grid_double");
-        py::enum_<einsums::fixture::Grid<double>::Layout>(cls, "Layout", R"einsums(One per instantiation of Grid.)einsums")
+        py::native_enum<einsums::fixture::Grid<double>::Layout>(cls, "Layout", "enum.Enum",
+                                                                R"einsums(One per instantiation of Grid.)einsums")
             .value("Row", einsums::fixture::Grid<double>::Layout::Row)
             .value("Column", einsums::fixture::Grid<double>::Layout::Column)
             .value("Blocked", einsums::fixture::Grid<double>::Layout::Blocked)
-            .value("Tiled", einsums::fixture::Grid<double>::Layout::Tiled);
+            .value("Tiled", einsums::fixture::Grid<double>::Layout::Tiled)
+            .finalize();
 
         cls.def(py::init<>())
             .def("relayout",

@@ -5,6 +5,7 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/complex.h>
 #include <pybind11/functional.h>
+#include <pybind11/native_enum.h>
 #include <pybind11/numpy.h>
 #include <pybind11/operators.h>
 #include <pybind11/stl.h>
@@ -186,9 +187,11 @@ PYBIND11_MODULE(fixture_nested_classes, m) {
         auto cls = py::class_<einsums::fixture::Transform>(m, "Transform");
         {
             auto cls1 = py::class_<einsums::fixture::Transform::Step>(cls, "Step");
-            py::enum_<einsums::fixture::Transform::Step::Phase>(cls1, "Phase", R"einsums(The phase a step is in.)einsums")
+            py::native_enum<einsums::fixture::Transform::Step::Phase>(cls1, "Phase", "enum.Enum",
+                                                                      R"einsums(The phase a step is in.)einsums")
                 .value("Start", einsums::fixture::Transform::Step::Phase::Start)
-                .value("Finish", einsums::fixture::Transform::Step::Phase::Finish);
+                .value("Finish", einsums::fixture::Transform::Step::Phase::Finish)
+                .finalize();
 
             {
                 auto cls2 = py::class_<einsums::fixture::Transform::Step::Detail>(cls1, "Detail");

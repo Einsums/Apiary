@@ -548,6 +548,8 @@ nanobind 3.0 or newer is required, and `apiary_find_backend` and the module help
 The 2.x headers call `alloca` from `nb_call.h` without declaring it under `Py_LIMITED_API` (2.8 fails to compile; 2.9 through 2.15 carry the same call), so 2.x cannot give a stable-ABI build, and a 2.x extension cannot share types with a 3.x one in any case.
 The generated code is tested against 3.0.1 and 3.1.
 
+pybind11 3.0 or newer is required, and refused below it the same way: the generated code registers each enum with `py::native_enum`, new in 3.0, so that it is a Python `enum.Enum` under either library.
+
 `-DAPIARY_STABLE_ABI=ON` builds every nanobind module as one stable-ABI (abi3) extension that loads on every Python from 3.12 on; pybind11 has no stable-ABI build, so it is refused there.
 `apiary_find_backend()` asks for the `Development.SABIModule` it links against.
 Without that target nanobind quietly builds an ordinary per-version extension, so the helpers refuse the combination on Python 3.12 and newer.

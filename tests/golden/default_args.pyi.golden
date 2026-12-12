@@ -10,17 +10,17 @@ import numpy
 import numpy.typing
 
 # %%submodule: 
-class Layout(enum.IntEnum):
+class Layout(enum.Enum):
     RowMajor = 0
     ColMajor = 1
 
-class Order(enum.IntEnum):
+class Order(enum.Enum):
     Ascending = 0
     Descending = 1
 
 class Solver:
     """Owns a nested enum used as a default argument below."""
-    class Mode(enum.IntEnum):
+    class Mode(enum.Enum):
         Fast = 0
         Exact = 1
 

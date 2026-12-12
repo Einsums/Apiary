@@ -5,6 +5,7 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/complex.h>
 #include <pybind11/functional.h>
+#include <pybind11/native_enum.h>
 #include <pybind11/numpy.h>
 #include <pybind11/operators.h>
 #include <pybind11/stl.h>
@@ -182,22 +183,27 @@ struct arg {
 #endif
 
 PYBIND11_MODULE(fixture_default_args, m) {
-    py::enum_<einsums::fixture::Layout>(m, "Layout", R"einsums(A scoped enum at namespace scope, for the non-nested comparison.)einsums")
+    py::native_enum<einsums::fixture::Layout>(m, "Layout", "enum.Enum",
+                                              R"einsums(A scoped enum at namespace scope, for the non-nested comparison.)einsums")
         .value("RowMajor", einsums::fixture::Layout::RowMajor, R"einsums(C order.)einsums")
-        .value("ColMajor", einsums::fixture::Layout::ColMajor, R"einsums(Fortran order.)einsums");
+        .value("ColMajor", einsums::fixture::Layout::ColMajor, R"einsums(Fortran order.)einsums")
+        .finalize();
 
-    py::enum_<einsums::fixture::Order>(m, "Order", R"einsums(An UNSCOPED enum, whose enumerators live in the enclosing namespace and are
+    py::native_enum<einsums::fixture::Order>(m, "Order", "enum.Enum",
+                                             R"einsums(An UNSCOPED enum, whose enumerators live in the enclosing namespace and are
 therefore written bare.)einsums")
         .value("Ascending", einsums::fixture::Order::Ascending, R"einsums(Smallest first.)einsums")
         .value("Descending", einsums::fixture::Order::Descending, R"einsums(Largest first.)einsums")
-        .export_values();
+        .export_values()
+        .finalize();
 
     {
         auto cls =
             py::class_<einsums::fixture::Solver>(m, "Solver", R"einsums(Owns a nested enum used as a default argument below.)einsums");
-        py::enum_<einsums::fixture::Solver::Mode>(cls, "Mode", R"einsums(How aggressively to converge.)einsums")
+        py::native_enum<einsums::fixture::Solver::Mode>(cls, "Mode", "enum.Enum", R"einsums(How aggressively to converge.)einsums")
             .value("Fast", einsums::fixture::Solver::Mode::Fast, R"einsums(Stop early.)einsums")
-            .value("Exact", einsums::fixture::Solver::Mode::Exact, R"einsums(Run to convergence.)einsums");
+            .value("Exact", einsums::fixture::Solver::Mode::Exact, R"einsums(Run to convergence.)einsums")
+            .finalize();
 
         cls.def(py::init<>())
             .def("run", static_cast<void (einsums::fixture::Solver::*)(einsums::fixture::Solver::Mode)>(&einsums::fixture::Solver::run),

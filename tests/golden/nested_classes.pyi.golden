@@ -27,7 +27,7 @@ class Transform:
         """Start at a phase of a step."""
         ...
     class Step:
-        class Phase(enum.IntEnum):
+        class Phase(enum.Enum):
             Start = 0
             Finish = 1
 

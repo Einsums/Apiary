@@ -10,17 +10,17 @@ import numpy
 import numpy.typing
 
 # %%submodule: 
-class Layout(enum.IntEnum):
+class Layout(enum.Enum):
     RowMajor = 0
     ColumnMajor = 1
 
-class Severity(enum.IntEnum):
+class Severity(enum.Enum):
     Info = 0
     Warning = 1
     Error = 2
 
 class Engine:
-    class State(enum.IntEnum):
+    class State(enum.Enum):
         Idle = 0
         Running = 1
         Stopped = 2

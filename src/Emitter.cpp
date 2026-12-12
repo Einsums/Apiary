@@ -106,9 +106,8 @@ Backend make_backend(Target t) {
         // lives in the separate stl/filesystem.h header. Without it a bound
         // function returning a path compiles fine and then fails at call time
         // with "Unregistered type ... filesystem::path".
-        b.headers         = {"<pybind11/pybind11.h>", "<pybind11/complex.h>",   "<pybind11/functional.h>",
-                             "<pybind11/numpy.h>",    "<pybind11/operators.h>", "<pybind11/stl.h>",
-                             "<pybind11/stl/filesystem.h>"};
+        b.headers         = {"<pybind11/pybind11.h>", "<pybind11/complex.h>",   "<pybind11/functional.h>", "<pybind11/native_enum.h>",
+                             "<pybind11/numpy.h>",    "<pybind11/operators.h>", "<pybind11/stl.h>",        "<pybind11/stl/filesystem.h>"};
         b.rvp_prefix      = "py::return_value_policy::";
         b.def_field_rw    = "def_readwrite";
         b.def_field_ro    = "def_readonly";
@@ -2132,7 +2131,15 @@ void emit_enum(llvm::raw_string_ostream &os, BoundEnum const &e, Backend const &
         return;
     }
     std::string const py = py_name_for(e);
-    os << "    " << b.ns << "::enum_<" << e.qualified_name << ">(" << mod_var << ", \"" << py << "\"";
+    // An enum is a Python enum.Enum under both backends, so code written
+    // against one runs under the other and one stub describes both: nanobind
+    // makes one by default, and pybind11's native_enum (3.0 and later) makes
+    // one where its older enum_ made a class of its own.
+    if (b.is_nanobind()) {
+        os << "    " << b.ns << "::enum_<" << e.qualified_name << ">(" << mod_var << ", \"" << py << "\"";
+    } else {
+        os << "    " << b.ns << "::native_enum<" << e.qualified_name << ">(" << mod_var << ", \"" << py << "\", \"enum.Enum\"";
+    }
     emit_doc_arg(os, e);
     os << ")\n";
     for (auto const &v : e.enumerators) {
@@ -2144,6 +2151,9 @@ void emit_enum(llvm::raw_string_ostream &os, BoundEnum const &e, Backend const &
     }
     if (!e.is_scoped) {
         os << "        .export_values()\n";
+    }
+    if (!b.is_nanobind()) {
+        os << "        .finalize()\n";
     }
     os << "        ;\n\n";
 }
@@ -2787,7 +2797,7 @@ void emit_function(llvm::raw_string_ostream &os, BoundFunction const &f, Backend
 
 // Walk the full class tree to collect every nested enum (which must be
 // bound after its parent class — pybind11 needs the class type to exist
-// before py::enum_ on a nested type). Recursion is intentional for
+// before the enum registration of a nested type). Recursion is intentional for
 // arbitrarily deep nested-class chains.
 // NOLINTNEXTLINE(misc-no-recursion)
 void collect_nested_enums(BoundClass const &cls, std::vector<BoundEnum const *> &out) {

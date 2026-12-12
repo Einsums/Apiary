@@ -21,7 +21,7 @@
 # The functions:
 #
 #   apiary_find_backend([BACKEND <pybind11|nanobind>] [VERSION <v> [EXACT]])
-#       Find Python and the binding library, enforce its floor (nanobind 3.0) and any VERSION,
+#       Find Python and the binding library, enforce its floor (3.0 for either) and any VERSION,
 #       and make it the default for the rest of the calling directory: sets APIARY_BACKEND and
 #       APIARY_BACKEND_VERSION there. VERSION is a minimum, or with EXACT the one version to
 #       accept, which is how an installed package pins its consumers to the release it was built
@@ -126,6 +126,11 @@ macro(apiary_find_backend)
             find_package(pybind11 CONFIG REQUIRED)
         endif()
         set(_apiary_fb_found "${pybind11_VERSION}")
+        # 3.0 is the floor: the generated code registers enums with native_enum, new in 3.0.
+        if(_apiary_fb_found VERSION_LESS 3.0)
+            message(FATAL_ERROR "apiary_find_backend: pybind11 3.0 or newer is needed; found "
+                                "${_apiary_fb_found} at ${pybind11_DIR}.")
+        endif()
     endif()
 
     # Checked by hand, for the same reason as the floor.
@@ -187,6 +192,10 @@ function(_apiary_add_module caller name backend)
     else()
         if(NOT COMMAND pybind11_add_module)
             message(FATAL_ERROR "${caller}(${name}): pybind11 is not found; call apiary_find_backend() first.")
+        endif()
+        if(DEFINED pybind11_VERSION AND pybind11_VERSION VERSION_LESS 3.0)
+            message(FATAL_ERROR "${caller}(${name}): pybind11 3.0 or newer is needed; found "
+                                "${pybind11_VERSION} at ${pybind11_DIR}.")
         endif()
         # pybind11 keeps the build type's optimization level unless asked otherwise, so NOMINSIZE
         # needs no translation.
