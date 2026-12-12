@@ -14,7 +14,10 @@
 #include <apiary/Annotations.hpp>
 
 // The golden suites parse with -nostdinc++; the runtime check compiles against
-// the real library.
+// the real library. The stand-in std::string is an alias of basic_string with
+// no preferred name, as in the MSVC library, so a template argument reaches
+// Apiary only as the canonical basic_string<char, ...>; libc++ names it back
+// to std::string, which would hide that case.
 #if __has_include(<vector>)
 #    include <map>
 #    include <string>
@@ -30,10 +33,14 @@ struct pair {
     A first;
     B second;
 };
-class string {
+template <typename C>
+struct char_traits {};
+template <typename C, typename Traits = char_traits<C>, typename Alloc = allocator<C>>
+class basic_string {
   public:
-    string(char const *);
+    basic_string(C const *);
 };
+using string = basic_string<char>;
 template <typename T, typename Alloc = allocator<T>>
 class vector {
   public:

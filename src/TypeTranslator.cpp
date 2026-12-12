@@ -274,6 +274,18 @@ std::string translate_canonical(std::string_view canonical) {
         canonical == "char *" || canonical == "const char *" || canonical == "std::filesystem::path") {
         return "str";
     }
+    // Their canonical spelling, where the library gives the alias no preferred
+    // name (the MSVC library does not), so a template argument such as a map's
+    // key reaches here as std::basic_string<char, std::char_traits<char>, ...>.
+    for (auto const prefix : {"std::basic_string", "std::basic_string_view"}) {
+        if (auto inner = peel_template(canonical, prefix)) {
+            auto const args = split_template_args(*inner);
+            if (!args.empty() && (args.front() == "char" || args.front() == "wchar_t" || args.front() == "char8_t" ||
+                                  args.front() == "char16_t" || args.front() == "char32_t")) {
+                return "str";
+            }
+        }
+    }
 
     // std::byte / std::nullptr_t.
     if (canonical == "std::byte") {
