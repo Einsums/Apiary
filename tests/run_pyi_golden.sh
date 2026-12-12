@@ -62,6 +62,7 @@ readonly CASES=(
     "fixture_exceptions|exceptions.hpp|exceptions.pyi.golden"
     "fixture_overloads|overloads.hpp|overloads.pyi.golden"
     "fixture_static_members|static_members.hpp|static_members.pyi.golden"
+    "fixture_braced_defaults|braced_defaults.hpp|braced_defaults.pyi.golden"
 )
 
 # Run the tool with --stub-output, writing the stub to $1. The .cpp output is

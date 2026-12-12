@@ -98,6 +98,25 @@ std::vector<BoundParam> build_params(clang::FunctionDecl const *fn, clang::ASTCo
                 }
                 bp.default_value    = printed;
                 bp.default_value_py = translate_python_default(printed);
+                // A bare braced initializer (`= {}`, `= {1, 2}`) takes its type
+                // from the parameter, which the binding's `py::arg(...) = ...`
+                // cannot: operator= is a template and does not deduce from a
+                // braced list. Spell the parameter's type in front of it. An
+                // empty one on a pointer is null; on an optional it is None.
+                if (!printed.empty() && printed.front() == '{') {
+                    clang::QualType const value_type = p->getType().getNonReferenceType().getUnqualifiedType();
+                    bool const            empty      = printed == "{}";
+                    if (empty && (value_type->isPointerType() || value_type->isNullPtrType() || value_type->isMemberPointerType())) {
+                        bp.default_value    = "nullptr";
+                        bp.default_value_py = "None";
+                    } else {
+                        bp.default_value         = translate_type(value_type, ctx) + printed;
+                        bool const optional_type = llvm::StringRef(bp.py_type).ends_with(" | None");
+                        if (!(empty && optional_type)) {
+                            bp.default_value_py = "...";
+                        }
+                    }
+                }
             }
         }
         params.push_back(std::move(bp));

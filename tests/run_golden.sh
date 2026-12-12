@@ -68,6 +68,7 @@ readonly CASES=(
     "fixture_protocols|protocols.hpp|protocols.cpp.golden"
     "fixture_fast_dispatch|fast_dispatch.hpp|fast_dispatch.cpp.golden"
     "fixture_static_members|static_members.hpp|static_members.cpp.golden"
+    "fixture_braced_defaults|braced_defaults.hpp|braced_defaults.cpp.golden"
 )
 
 # Run apiary over one fixture, writing the generated TU to $1.
