@@ -47,6 +47,13 @@ struct Bool {
 } // namespace apiary_nb
 } // namespace
 
+// The caster's `Name` has internal linkage, Bool being in an anonymous
+// namespace, so a TU binding no bool parameter warns that it is unused.
+#if defined(__GNUC__) || defined(__clang__)
+#    pragma GCC diagnostic push
+#    pragma GCC diagnostic ignored "-Wunused-const-variable"
+#endif
+
 namespace nanobind::detail {
 
 template <>
@@ -115,6 +122,10 @@ struct type_caster<apiary_nb::Bool> {
 };
 
 } // namespace nanobind::detail
+
+#if defined(__GNUC__) || defined(__clang__)
+#    pragma GCC diagnostic pop
+#endif
 
 namespace {
 namespace apiary_nb {
