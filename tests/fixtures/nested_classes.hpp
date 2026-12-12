@@ -36,7 +36,7 @@ struct APIARY_EXPOSE Transform {
             APIARY_EXPOSE int level = 3;
 
             /// Make a detail at the given level.
-            APIARY_EXPOSE static Detail at(int level, Note note = Note{}) {
+            APIARY_EXPOSE static Detail at(int level, [[maybe_unused]] Note note = Note{}) {
                 Detail d;
                 d.level = level;
                 return d;
