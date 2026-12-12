@@ -34,7 +34,7 @@ for cls in (m.BoxI, m.BoxL, m.BoxF, m.BoxD):
     for fn in (m.fill, m.fill_slow):
         outs = [cls() for _ in range(5)]
         fn(outs[0], box(cls, 3))
-        fn(out=outs[1], **{"in": box(cls, 3)})
+        fn(out=outs[1], in_=box(cls, 3))  # the C++ parameter `in` binds as `in_`
         fn(outs[2], box(cls, 3), 1)
         fn(outs[3], box(cls, 3), scale=True)
         fn(outs[4], box(cls, 3), 0.5)
