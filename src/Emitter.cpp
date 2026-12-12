@@ -2248,7 +2248,7 @@ void emit_enum(llvm::raw_string_ostream &os, BoundEnum const &e, Backend const &
     emit_doc_arg(os, e);
     os << ")\n";
     for (auto const &v : e.enumerators) {
-        os << "        .value(\"" << v.name << "\", " << e.qualified_name << "::" << v.name;
+        os << "        .value(\"" << (v.py_name.empty() ? v.name : v.py_name) << "\", " << e.qualified_name << "::" << v.name;
         if (std::string const py_doc = python_docstring(v.doc); !py_doc.empty()) {
             os << ", " << as_cpp_doc(py_doc);
         }

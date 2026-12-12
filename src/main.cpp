@@ -518,6 +518,7 @@ int main(int argc, char const **argv) {
     // perfectly documentable - the C++ reference has a page for exactly that -
     // and dropping it there would delete real API documentation to solve a
     // Python-naming problem it does not have.
+    apiary::escape_python_keywords(g_module);
     apiary::drop_unbindable_names(g_module);
     apiary::report_name_collisions(g_module);
 

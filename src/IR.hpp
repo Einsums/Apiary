@@ -265,6 +265,9 @@ struct BoundMethod : BoundEntityCommon {
 struct BoundEnumerator {
     /// Enumerator name.
     std::string  name;
+    /// The name Python sees, when it differs from ``name`` (a Python keyword
+    /// gets a trailing underscore); empty otherwise.
+    std::string py_name;
     /// Enumerator integer value.
     std::int64_t value = 0;
     /// Raw doxygen text, or empty.

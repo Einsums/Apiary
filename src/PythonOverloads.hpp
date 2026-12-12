@@ -67,6 +67,28 @@ std::vector<std::string> split_instantiation_args(std::string const &combo);
 /// @param module_ The module to filter in place.
 void drop_unbindable_names(Module &module_);
 
+/// @brief Whether a name is a Python keyword (``None``, ``from``, ``lambda``, ...).
+///
+/// Only the hard keywords: a soft keyword (``match``, ``type``) is a valid
+/// identifier.
+[[nodiscard]] bool is_python_keyword(std::string_view name);
+
+/// @brief Give every Python name that is a Python keyword a trailing underscore.
+///
+/// ``None``, ``from`` and ``in`` are fine C++ names and a syntax error in a
+/// stub, and a binding under such a name can be reached only with
+/// ``getattr``. PEP 8's convention is the trailing underscore, so an enumerator
+/// ``None`` binds as ``None_`` and a parameter ``from`` as ``from_``, in the
+/// binding and the stub alike. It covers what Python names: functions,
+/// methods, classes, enums, enumerators, fields, properties, instantiations,
+/// parameters and template kwargs, an APIARY_RENAME to a keyword included.
+///
+/// Runs on the module once, before either emitter, after the docs output: the
+/// C++ reference keeps the C++ names.
+///
+/// @param module_ The module to rename in place.
+void escape_python_keywords(Module &module_);
+
 /// @brief Report two entities that would bind under one Python name in one scope.
 ///
 /// Classes (each instantiation of a class template counts), exceptions, and

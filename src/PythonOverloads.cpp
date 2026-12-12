@@ -6,6 +6,7 @@
 #include "PythonOverloads.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstddef>
 #include <map>
@@ -477,6 +478,114 @@ void report_name_collisions(Module const &module_) {
         if (!hidden(f)) {
             names.add_function(f);
         }
+    }
+}
+
+bool is_python_keyword(std::string_view name) {
+    static constexpr std::array<std::string_view, 35> k_keywords = {
+        "False",  "None",     "True", "and",    "as",      "assert", "async",  "await",  "break", "class",  "continue", "def",
+        "del",    "elif",     "else", "except", "finally", "for",    "from",   "global", "if",    "import", "in",       "is",
+        "lambda", "nonlocal", "not",  "or",     "pass",    "raise",  "return", "try",    "while", "with",   "yield"};
+    return std::find(k_keywords.begin(), k_keywords.end(), name) != k_keywords.end();
+}
+
+namespace {
+
+void escape_keyword(std::string &name) {
+    if (is_python_keyword(name)) {
+        name += '_';
+    }
+}
+
+// A name a directive gives (APIARY_RENAME, APIARY_OPERATOR, APIARY_GETTER,
+// APIARY_SETTER) is escaped in place; otherwise a keyword C++ name gets an
+// APIARY_RENAME, which every emitter already honors. Mirrors
+// effective_python_name.
+void escape_entity(BoundEntityCommon &e) {
+    for (std::string_view const directive : {"rename", "operator", "getter", "setter"}) {
+        for (Directive &d : e.directives) {
+            if (d.name == directive && !d.args.empty()) {
+                escape_keyword(d.args.front());
+                return;
+            }
+        }
+    }
+    if (is_python_keyword(e.name)) {
+        Directive rename;
+        rename.name = "rename";
+        rename.args = {e.name + "_"};
+        e.directives.push_back(std::move(rename));
+    }
+}
+
+void escape_params(std::vector<BoundParam> &params) {
+    for (BoundParam &p : params) {
+        escape_keyword(p.name);
+    }
+}
+
+void escape_instantiations(std::vector<BoundInstantiation> &instantiations) {
+    for (BoundInstantiation &inst : instantiations) {
+        escape_keyword(inst.py_name);
+    }
+}
+
+void escape_enum(BoundEnum &e) {
+    escape_entity(e);
+    for (BoundEnumerator &v : e.enumerators) {
+        if (is_python_keyword(v.name)) {
+            v.py_name = v.name + "_";
+        }
+    }
+}
+
+// NOLINTNEXTLINE(misc-no-recursion)
+void escape_class(BoundClass &cls) {
+    escape_entity(cls);
+    escape_instantiations(cls.instantiations);
+    for (BoundMethod &m : cls.ctors) {
+        escape_params(m.params);
+    }
+    for (BoundMethod &m : cls.methods) {
+        escape_entity(m);
+        escape_params(m.params);
+    }
+    for (BoundField &f : cls.fields) {
+        escape_entity(f);
+    }
+    for (BoundProperty &p : cls.properties) {
+        escape_keyword(p.py_name);
+    }
+    for (BoundEnum &e : cls.nested_enums) {
+        escape_enum(e);
+    }
+    for (BoundClass &n : cls.nested_classes) {
+        escape_class(n);
+    }
+}
+
+} // namespace
+
+void escape_python_keywords(Module &module_) {
+    for (BoundFunction &f : module_.functions) {
+        escape_entity(f);
+        escape_params(f.params);
+        escape_instantiations(f.instantiations);
+        for (PythonOverload &o : f.python_overloads) {
+            escape_keyword(o.py_name);
+        }
+        for (std::string &k : f.template_kwargs) {
+            escape_keyword(k);
+        }
+    }
+    for (BoundEnum &e : module_.enums) {
+        escape_enum(e);
+    }
+    for (BoundClass &cls : module_.classes) {
+        escape_class(cls);
+    }
+    for (BoundOpaque &o : module_.opaques) {
+        escape_entity(o);
     }
 }
 
