@@ -1631,6 +1631,35 @@ bool Visitor::VisitEnumDecl(clang::EnumDecl *decl) {
 }
 
 bool Visitor::VisitTypedefNameDecl(clang::TypedefNameDecl *decl) {
+    // In binding mode an alias matters only as APIARY_OPAQUE's carrier.
+    if (!_docs_mode && !decl->isImplicit() && binds_here(decl)) {
+        BoundOpaque opaque;
+        fill_common(opaque, decl);
+        bool const marked =
+            std::any_of(opaque.directives.begin(), opaque.directives.end(), [](Directive const &d) { return d.name == "opaque"; });
+        if (!marked) {
+            return true;
+        }
+        clang::QualType const aliased   = decl->getUnderlyingType();
+        clang::QualType const canonical = aliased.getCanonicalType();
+        opaque.aliased_type             = translate_type(aliased, _context);
+        opaque.spellings                = {decl->getQualifiedNameAsString(), opaque.aliased_type, translate_type(canonical, _context)};
+        auto const *spec                = llvm::dyn_cast_or_null<clang::ClassTemplateSpecializationDecl>(canonical->getAsCXXRecordDecl());
+        if (spec != nullptr && spec->isInStdNamespace() && spec->getTemplateArgs().size() >= 2) {
+            clang::TemplateArgumentList const &args = spec->getTemplateArgs();
+            llvm::StringRef const              name = spec->getName();
+            if (name == "vector") {
+                opaque.kind          = BoundOpaque::Kind::Vector;
+                opaque.value_py_type = translate_python_type(args[0].getAsType(), _context);
+            } else if ((name == "map" || name == "unordered_map") && args.size() >= 3) {
+                opaque.kind          = BoundOpaque::Kind::Map;
+                opaque.key_py_type   = translate_python_type(args[0].getAsType(), _context);
+                opaque.value_py_type = translate_python_type(args[1].getAsType(), _context);
+            }
+        }
+        _module.opaques.push_back(std::move(opaque));
+        return true;
+    }
     // Typedefs/using-aliases are captured only in docs mode, primarily so a
     // ``cpp:type`` declaration exists for them — otherwise references to the
     // alias in function signatures (e.g. ``int_t``) dangle. We don't require

@@ -18,6 +18,11 @@ apiary: 2 error(s); refusing to write the generated file.
 kwarg_default.hpp:5:102: error: apiary: @template_kwargs on einsums::fixture::pick: the default of template parameter 'Second' is not a constant bool, so kwarg 'second' has no single Python default. Give the parameter a constant default, or none for False.
 apiary: 1 error(s); refusing to write the generated file.
 
+### APIARY_OPAQUE on an alias of a type it cannot bind (refused)
+opaque_unsupported.hpp:8:7: error: apiary: APIARY_OPAQUE on 'einsums::fixture::BoxInt', an alias of 'einsums::fixture::Box<int>': only std::vector, std::map and std::unordered_map can be bound opaquely. [unsupported-opaque]
+apiary: 1 diagnostic error(s), 0 warning(s)
+apiary: 1 error(s); refusing to write the generated file.
+
 ### a check silenced
 
 ### what nanobind cannot express (refused under --target nanobind)

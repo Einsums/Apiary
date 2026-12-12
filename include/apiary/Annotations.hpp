@@ -319,6 +319,21 @@
 /// @param text the signature, a string literal
 #define APIARY_SIGNATURE(text) APIARY_DETAIL_ANNOTATE("signature:" text)
 
+/// @brief Bind a standard container opaquely, on a type alias that names it.
+///
+/// The container becomes a Python class named for the alias, and the same
+/// object on both sides: a ``std::vector<int> &`` argument that Python changes
+/// is changed in C++, where without this it is copied to and from a list. It
+/// covers every use of the type in the module. ``std::vector`` binds as a
+/// ``MutableSequence`` (``bind_vector``), ``std::map`` and
+/// ``std::unordered_map`` as a ``MutableMapping`` (``bind_map``); a list or
+/// dict is still accepted where one is expected.
+///
+/// @code
+///     using IntVector APIARY_EXPOSE APIARY_OPAQUE = std::vector<int>;
+/// @endcode
+#define APIARY_OPAQUE APIARY_DETAIL_ANNOTATE("opaque")
+
 /// @brief Bind an enum of bit flags as a Python ``enum.Flag``.
 ///
 /// Members combine with ``|``, ``&`` and ``~`` in Python, and a combination

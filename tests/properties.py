@@ -64,6 +64,8 @@ _CLASS = re.compile(r'py::class_<[^;"]*?>\( ?(\w+), "([^"]+)"')
 _ENUM = re.compile(r'py::native_enum<[^;"]*?>\( ?(\w+), "([^"]+)"')
 # An APIARY_EXCEPTION class registers as an exception type, not a py::class_.
 _EXCEPTION = re.compile(r'py::register_exception<[^;"]*?>\( ?(\w+), "([^"]+)"')
+# An APIARY_OPAQUE container registers through bind_vector or bind_map.
+_OPAQUE = re.compile(r'py::bind_(?:vector|map)<[^;"]*?>\( ?(\w+), "([^"]+)"')
 _SUBMODULE = re.compile(r'auto (\w+) = (\w+)\.def_submodule\("([^"]+)"\)')
 
 
@@ -109,7 +111,7 @@ def cpp_surface(cpp: str) -> set[str]:
     # `.def("name"` at all, and an enum registered in its class's scope names
     # the class object (`cls`) as its receiver.
     out: set[str] = set()
-    for pattern in (_CLASS, _ENUM, _EXCEPTION, _DEF, _ATTR_DEF):
+    for pattern in (_CLASS, _ENUM, _EXCEPTION, _OPAQUE, _DEF, _ATTR_DEF):
         for var, name in pattern.findall(cpp):
             if var not in var_to_path and var != "m":
                 continue
@@ -155,6 +157,11 @@ PYBIND11_MODULE(m, m) {
       .def(py::init<>());
   py::class_<ns::Plain>(m, "Plain").def(py::init<>());
   py::register_exception<ns::ShapeError>(_sub_core, "ShapeError");
+  apiary_opaque::complete(py::bind_vector<ns::Ints>(m, "Ints"), "MutableSequence");
+  apiary_opaque::complete(
+      py::bind_map<ns::Weights>(_sub_core, "Weights")
+          .def(py::init([](py::dict const &items) { return ns::Weights{}; })),
+      "MutableMapping");
 
   py::class_<ns::Tensor<double, std::allocator<double>>>(
       _sub_core, "Tensor_double")
@@ -186,6 +193,8 @@ _PARSER_EXPECTED = {
     ":Plain",                  # after a nested class, whose scope is not a variable
     # and NOT "Report": a nested class registers in its parent's scope
     "core:ShapeError",         # exception type in a submodule
+    ":Ints",                   # opaque vector
+    "core:Weights",            # opaque map, wrapped, in a submodule
     "core:Tensor_double",      # class in a submodule, nested template args
     ":plain",                  # ordinary module-level def
     "core.deep:wrapped_name",  # def wrapped by clang-format, nested submodule

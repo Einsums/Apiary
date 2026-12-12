@@ -3235,6 +3235,91 @@ void emit_repr_helpers(llvm::raw_string_ostream &os, Module const &module_) {
     }
 }
 
+// Containers bound opaquely (APIARY_OPAQUE) are opaque in every TU of the
+// module, before any binding can instantiate the list or dict caster for
+// them: the binding library's own header, then its MAKE_OPAQUE per type.
+void emit_opaque_declarations(llvm::raw_string_ostream &os, Module const &module_, Backend const &b) {
+    bool vectors = false;
+    bool maps    = false;
+    for (BoundOpaque const &o : module_.opaques) {
+        vectors = vectors || o.kind == BoundOpaque::Kind::Vector;
+        maps    = maps || o.kind == BoundOpaque::Kind::Map;
+    }
+    if (!vectors && !maps) {
+        return;
+    }
+    if (!b.is_nanobind()) {
+        os << "#include <pybind11/stl_bind.h>\n";
+    } else {
+        os << (vectors ? "#include <nanobind/stl/bind_vector.h>\n" : "") << (maps ? "#include <nanobind/stl/bind_map.h>\n" : "");
+    }
+    os << "\n";
+    for (BoundOpaque const &o : module_.opaques) {
+        if (o.kind != BoundOpaque::Kind::Unsupported) {
+            os << (b.is_nanobind() ? "NB_MAKE_OPAQUE(" : "PYBIND11_MAKE_OPAQUE(") << o.qualified_name << ")\n";
+        }
+    }
+    // The stub declares the class a MutableSequence or MutableMapping, which
+    // promises methods neither library's binding has (index, reverse, get,
+    // pop, ...). Its collections.abc class implements each of them in Python
+    // on top of the ones the binding does have; the class borrows those, and
+    // is registered there, so isinstance agrees with the stub too.
+    std::string const ns     = b.ns;
+    std::string const import = b.is_nanobind() ? "import_" : "import";
+    os << "\nnamespace apiary_opaque {\n\n"
+       << "inline void complete(" << ns << "::handle cls, char const *abc_name) {\n"
+       << "    " << ns << "::object abc        = " << ns << "::module_::" << import << "(\"collections.abc\").attr(abc_name);\n"
+       << "    " << ns << "::object isfunction = " << ns << "::module_::" << import << "(\"inspect\").attr(\"isfunction\");\n"
+       << "    for (" << ns << "::handle name : " << ns << "::module_::" << import << "(\"builtins\").attr(\"dir\")(abc)) {\n"
+       << "        if (!" << ns << "::hasattr(cls, name) && " << (b.is_nanobind() ? "nb::cast<bool>" : "py::cast<bool>") << "(isfunction("
+       << ns << "::getattr(abc, name)))) {\n"
+       << "            " << ns << "::setattr(cls, name, " << ns << "::getattr(abc, name));\n"
+       << "        }\n"
+       << "    }\n"
+       << "    abc.attr(\"register\")(cls);\n"
+       << "}\n\n"
+       << "} // namespace apiary_opaque\n\n";
+}
+
+// Register an opaque container. nanobind's bind_vector and bind_map accept
+// any iterable and any dict where the container is expected; pybind11's do
+// not, so a list or dict keeps working there through an implicit conversion.
+void emit_opaque(llvm::raw_string_ostream &os, BoundOpaque const &o, Backend const &b, std::string const &mod_var) {
+    if (is_hidden(o)) {
+        return;
+    }
+    if (o.kind == BoundOpaque::Kind::Unsupported) {
+        os << "    // skipped: APIARY_OPAQUE on " << o.qualified_name << " (" << o.aliased_type << ")\n";
+        diag::report("unsupported-opaque", o.location,
+                     "APIARY_OPAQUE on '" + o.qualified_name + "', an alias of '" + o.aliased_type +
+                         "': only std::vector, std::map and std::unordered_map can be bound opaquely.");
+        return;
+    }
+    bool const        vector = o.kind == BoundOpaque::Kind::Vector;
+    std::string const py     = py_name_for(o);
+    os << "    apiary_opaque::complete(" << b.ns << (vector ? "::bind_vector<" : "::bind_map<") << o.qualified_name << ">(" << mod_var
+       << ", \"" << py << "\"";
+    emit_doc_arg(os, o);
+    os << ")";
+    // pybind11's bind_map, unlike its bind_vector, has no constructor for the
+    // implicit conversion below to call.
+    if (!b.is_nanobind() && !vector) {
+        os << "\n        .def(py::init([](py::dict const &items) {\n"
+           << "            " << o.qualified_name << " out;\n"
+           << "            for (auto const &item : items) {\n"
+           << "                out.emplace(item.first.cast<typename " << o.qualified_name << "::key_type>(), item.second.cast<typename "
+           << o.qualified_name << "::mapped_type>());\n"
+           << "            }\n"
+           << "            return out;\n"
+           << "        }))";
+    }
+    os << ", \"" << (vector ? "MutableSequence" : "MutableMapping") << "\");\n";
+    if (!b.is_nanobind()) {
+        os << "    py::implicitly_convertible<" << (vector ? "py::iterable" : "py::dict") << ", " << o.qualified_name << ">();\n";
+    }
+    os << "\n";
+}
+
 // The messages of a module's deprecated functions, methods, constructors and
 // classes, each once.
 std::set<std::string> module_deprecations(Module const &module_) {
@@ -3363,6 +3448,7 @@ std::string emit(Module const &module_, EmitOptions const &opts) {
     Backend const b = make_backend(opts.target);
     emit_deprecation_silencer(os, module_);
     emit_includes_and_ns(os, opts, b);
+    emit_opaque_declarations(os, module_, b);
     emit_deprecation_guards(os, module_, b);
     emit_repr_helpers(os, module_);
 
@@ -3417,9 +3503,18 @@ std::string emit(Module const &module_, EmitOptions const &opts) {
     for (auto const &f : module_.functions) {
         add_path(submodule_path_for(f));
     }
+    for (auto const &o : module_.opaques) {
+        add_path(submodule_path_for(o));
+    }
     // ``std::set<std::string>`` orders lexicographically, so "tensor" comes
     // before "tensor.algebra" — parents first.
     emit_submodule_block(os, submodule_paths);
+
+    // Opaque containers first, then enums, both before the classes and
+    // functions whose signatures and defaults may name them.
+    for (auto const &o : module_.opaques) {
+        emit_opaque(os, o, b, submodule_var_name(submodule_path_for(o)));
+    }
 
     // Enums are emitted before classes so that any class method/ctor
     // that references an enum value as a default argument can resolve
@@ -3605,6 +3700,17 @@ std::vector<BodyUnit> collect_body_units(Module const &module_, Backend const &b
         push_unit(std::move(buf), path, units);
     };
 
+    for (auto const &o : module_.opaques) {
+        if (is_hidden(o)) {
+            continue;
+        }
+        std::string const        path = submodule_path_for(o);
+        std::string              buf;
+        llvm::raw_string_ostream unit(buf);
+        emit_opaque(unit, o, b, submodule_var_name(path));
+        unit.flush();
+        push_unit(std::move(buf), path, units);
+    }
     for (auto const &e : module_.enums) {
         add_enum_unit(e);
     }
@@ -3841,6 +3947,7 @@ std::vector<ShardFile> emit_shards(Module const &module_, EmitOptions const &opt
 
         emit_deprecation_silencer(os, module_);
         emit_includes_and_ns(os, opts, b);
+        emit_opaque_declarations(os, module_, b);
         emit_deprecation_guards(os, module_, b);
         emit_repr_helpers(os, module_);
 

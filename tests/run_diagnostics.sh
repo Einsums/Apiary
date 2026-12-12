@@ -71,6 +71,22 @@ APIARY_EXPOSE APIARY_TEMPLATE_KWARGS("first", "second") APIARY_INSTANTIATE_BOOLS
 } // namespace einsums::fixture
 HPP
 
+# APIARY_OPAQUE binds only the standard containers it knows the Python
+# protocol of; on an alias of anything else apiary must refuse, not bind the
+# type as an opaque class it cannot describe.
+cat > "${WORK}/opaque_unsupported.hpp" <<'HPP'
+#pragma once
+#include <apiary/Annotations.hpp>
+namespace einsums::fixture {
+template <typename T>
+struct Box {
+    T value;
+};
+using BoxInt APIARY_EXPOSE APIARY_OPAQUE = Box<int>;
+APIARY_EXPOSE inline int unbox(BoxInt const &b) { return b.value; }
+} // namespace einsums::fixture
+HPP
+
 # Docs-mode reports. A documented signature that names an undocumented type has
 # nothing to resolve that name to in the C++ reference; the reference report
 # must name it (and the documented entity that refers to it), and must stay
@@ -230,6 +246,9 @@ collect() {
     echo
     echo "### template kwarg whose default is not a constant bool (refused)"
     collect_path "${WORK}/kwarg_default.hpp"
+    echo
+    echo "### APIARY_OPAQUE on an alias of a type it cannot bind (refused)"
+    collect_path "${WORK}/opaque_unsupported.hpp"
     echo
     echo "### a check silenced"
     collect qualifiers.hpp --diagnostic=moved-from-self=ignored

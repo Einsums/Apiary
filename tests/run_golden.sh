@@ -75,6 +75,7 @@ readonly CASES=(
     "fixture_flag_enums|flag_enums.hpp|flag_enums.cpp.golden"
     "fixture_repr|repr.hpp|repr.cpp.golden"
     "fixture_signatures|signatures.hpp|signatures.cpp.golden"
+    "fixture_opaque|opaque.hpp|opaque.cpp.golden"
 )
 
 # Run apiary over one fixture, writing the generated TU to $1.

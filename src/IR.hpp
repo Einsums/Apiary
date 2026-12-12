@@ -497,6 +497,26 @@ struct BoundTypedef : BoundEntityCommon {
     std::string requires_clause;
 };
 
+/// @brief A standard container bound opaquely, from a type alias marked
+/// APIARY_OPAQUE: a Python class of its own, the same object on both sides,
+/// in place of a copy to and from a list or dict.
+struct BoundOpaque : BoundEntityCommon {
+    enum class Kind {
+        Vector,      ///< ``std::vector``: bind_vector, a MutableSequence
+        Map,         ///< ``std::map`` / ``std::unordered_map``: bind_map, a MutableMapping
+        Unsupported, ///< anything else; reported, and not bound
+    };
+    Kind kind = Kind::Unsupported;
+    /// The aliased type, as written (for messages).
+    std::string aliased_type;
+    /// The C++ spellings of the type that the stub writes as this class: the
+    /// alias's qualified name, the aliased type as written, and canonically.
+    std::vector<std::string> spellings;
+    /// Python types of the map's key (empty for a vector) and of the elements.
+    std::string key_py_type;
+    std::string value_py_type;
+};
+
 /// @brief A C++20 concept.
 ///
 /// Captured in docs mode for ``cpp:concept`` declarations.
@@ -612,6 +632,8 @@ struct Module {
     std::vector<BoundMacro>    macros;
     /// Bound namespace-scope variables (docs mode only).
     std::vector<BoundVariable> variables;
+    /// Containers bound opaquely (APIARY_OPAQUE type aliases).
+    std::vector<BoundOpaque> opaques;
 };
 
 /// @brief Produce a deterministic textual dump of the IR.

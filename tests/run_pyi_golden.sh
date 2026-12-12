@@ -69,6 +69,7 @@ readonly CASES=(
     "fixture_flag_enums|flag_enums.hpp|flag_enums.pyi.golden"
     "fixture_repr|repr.hpp|repr.pyi.golden"
     "fixture_signatures|signatures.hpp|signatures.pyi.golden"
+    "fixture_opaque|opaque.hpp|opaque.pyi.golden"
 )
 
 # Run the tool with --stub-output, writing the stub to $1. The .cpp output is

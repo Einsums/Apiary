@@ -208,6 +208,7 @@ std::unordered_set<std::string> g_seen_classes;
 std::unordered_set<std::string> g_seen_functions;
 std::unordered_set<std::string> g_seen_enums;
 std::unordered_set<std::string> g_seen_typedefs;
+std::unordered_set<std::string> g_seen_opaques;
 std::unordered_set<std::string> g_seen_concepts;
 std::unordered_set<std::string> g_seen_macros;
 std::unordered_set<std::string> g_seen_variables;
@@ -287,6 +288,11 @@ class IrConsumer : public ASTConsumer {
         for (auto &t : local.typedefs) {
             if (g_seen_typedefs.insert(t.qualified_name).second) {
                 g_module.typedefs.push_back(std::move(t));
+            }
+        }
+        for (auto &o : local.opaques) {
+            if (g_seen_opaques.insert(o.qualified_name).second) {
+                g_module.opaques.push_back(std::move(o));
             }
         }
         for (auto &c : local.concepts) {

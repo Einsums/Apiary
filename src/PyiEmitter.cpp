@@ -124,6 +124,9 @@ std::string py_name_for(BoundEntityCommon const &e) {
 struct NameMap {
     // canonical C++ -> Python identifier
     std::unordered_map<std::string, std::string> cpp_to_py;
+    // C++ spellings of opaque containers (APIARY_OPAQUE), whose Python type
+    // is their class even where the precomputed Python form says list or dict.
+    std::unordered_set<std::string> opaque_keys;
     // canonical C++ qualified names of known bound classes (for prefix
     // matching when the type carries template-arg sugar like
     // "::ns::Tensor<float, 2>").
@@ -228,6 +231,15 @@ NameMap build_name_map(Module const &module_) {
     }
     for (auto const &e : module_.enums) {
         collect_enum_names(e, map);
+    }
+    // An opaque container is its class wherever its type appears, by any spelling.
+    for (auto const &o : module_.opaques) {
+        if (!is_hidden(o) && o.kind != BoundOpaque::Kind::Unsupported) {
+            for (std::string const &spelling : o.spellings) {
+                map.add(spelling, py_name_for(o));
+                map.opaque_keys.insert(spelling.rfind("::", 0) == 0 ? spelling.substr(2) : spelling);
+            }
+        }
     }
     return map;
 }
@@ -710,10 +722,25 @@ bool default_needs_ellipsis(std::string const &v) {
     return false;
 }
 
+// The Python type of a C++ type whose precomputed Python form is `py_type`:
+// an opaque container's class when the C++ type is one, else `py_type` resolved.
+std::string resolve_type(std::string const &cpp_type, std::string const &py_type, NameMap const &names) {
+    if (!names.opaque_keys.empty()) {
+        std::string key = strip_cpp_qualifiers(cpp_type);
+        if (key.rfind("::", 0) == 0) {
+            key.erase(0, 2);
+        }
+        if (names.opaque_keys.count(key) != 0) {
+            return names.cpp_to_py.at(key);
+        }
+    }
+    return resolve(py_type, names);
+}
+
 PyParam build_param(BoundParam const &p, std::size_t slot, NameMap const &names) {
     PyParam out;
     out.name       = param_name_for(p, slot);
-    out.annotation = resolve(p.py_type.empty() ? std::string{"Any"} : p.py_type, names);
+    out.annotation = resolve_type(p.type, p.py_type.empty() ? std::string{"Any"} : p.py_type, names);
     if (p.default_value_py) {
         out.default_value = default_needs_ellipsis(*p.default_value_py) ? std::string{"..."} : *p.default_value_py;
     }
@@ -1096,7 +1123,7 @@ std::vector<RenderedFunction> render_function(BoundFunction const &f, NameMap co
             for (std::size_t i = 0; i < f.params.size(); ++i) {
                 params.push_back(build_param(f.params[i], i, names));
             }
-            std::string const ret = resolve(f.return_py_type.empty() ? std::string{"None"} : f.return_py_type, names);
+            std::string const ret = resolve_type(f.return_type, f.return_py_type.empty() ? std::string{"None"} : f.return_py_type, names);
             rendered.py_name      = py_name_for(f);
             rendered.signature    = render_signature(params, ret);
             break;
@@ -1588,8 +1615,9 @@ void emit_class_body(std::ostringstream &os, BoundClass const &cls, ClassEmissio
         if (is_hidden(f)) {
             continue;
         }
-        std::string const py_type = substitute_python_template_params(
-            resolve(f.py_type.empty() ? std::string{"Any"} : ce.concrete(f.py_type), names), ce.tparam_names, ce.tparam_values, names);
+        std::string const py_type =
+            substitute_python_template_params(resolve_type(f.type, f.py_type.empty() ? std::string{"Any"} : ce.concrete(f.py_type), names),
+                                              ce.tparam_names, ce.tparam_values, names);
         if (f.is_static) {
             os << "    " << py_name_for(f) << ": ClassVar[" << py_type << "]\n";
         } else {
@@ -1600,8 +1628,9 @@ void emit_class_body(std::ostringstream &os, BoundClass const &cls, ClassEmissio
 
     // Properties
     for (auto const &p : cls.properties) {
-        std::string const py_type = substitute_python_template_params(
-            resolve(p.py_type.empty() ? std::string{"Any"} : ce.concrete(p.py_type), names), ce.tparam_names, ce.tparam_values, names);
+        std::string const py_type =
+            substitute_python_template_params(resolve_type(p.type, p.py_type.empty() ? std::string{"Any"} : ce.concrete(p.py_type), names),
+                                              ce.tparam_names, ce.tparam_values, names);
         os << "    @property\n";
         if (p.doc.empty()) {
             os << "    def " << p.py_name << "(self) -> " << py_type << ": ...\n";
@@ -2015,6 +2044,51 @@ void emit_class(std::ostringstream &os, BoundClass const &cls, NameMap const &na
     }
 }
 
+// ── Opaque containers ───────────────────────────────────────────────────
+
+// The class an APIARY_OPAQUE container binds as: what bind_vector and
+// bind_map define, as a MutableSequence or MutableMapping, whose other
+// methods it inherits.
+void emit_opaque(std::ostringstream &os, BoundOpaque const &o, NameMap const &names) {
+    if (is_hidden(o) || o.kind == BoundOpaque::Kind::Unsupported) {
+        return;
+    }
+    std::string const py    = py_name_for(o);
+    std::string const value = resolve(o.value_py_type, names);
+    if (o.kind == BoundOpaque::Kind::Vector) {
+        os << "class " << py << "(MutableSequence[" << value << "]):\n";
+        emit_docstring(os, o.doc, "    ");
+        os << "    @overload\n"
+           << "    def __init__(self) -> None: ...\n"
+           << "    @overload\n"
+           << "    def __init__(self, iterable: Iterable[" << value << "], /) -> None: ...\n"
+           << "    @overload\n"
+           << "    def __getitem__(self, index: int) -> " << value << ": ...\n"
+           << "    @overload\n"
+           << "    def __getitem__(self, index: slice) -> " << py << ": ...\n"
+           << "    @overload\n"
+           << "    def __setitem__(self, index: int, value: " << value << ") -> None: ...\n"
+           << "    @overload\n"
+           << "    def __setitem__(self, index: slice, value: Iterable[" << value << "]) -> None: ...\n"
+           << "    def __delitem__(self, index: int | slice) -> None: ...\n"
+           << "    def __len__(self) -> int: ...\n"
+           << "    def insert(self, index: int, value: " << value << ") -> None: ...\n\n";
+        return;
+    }
+    std::string const key = resolve(o.key_py_type, names);
+    os << "class " << py << "(MutableMapping[" << key << ", " << value << "]):\n";
+    emit_docstring(os, o.doc, "    ");
+    os << "    @overload\n"
+       << "    def __init__(self) -> None: ...\n"
+       << "    @overload\n"
+       << "    def __init__(self, items: dict[" << key << ", " << value << "], /) -> None: ...\n"
+       << "    def __getitem__(self, key: " << key << ") -> " << value << ": ...\n"
+       << "    def __setitem__(self, key: " << key << ", value: " << value << ") -> None: ...\n"
+       << "    def __delitem__(self, key: " << key << ") -> None: ...\n"
+       << "    def __iter__(self) -> Iterator[" << key << "]: ...\n"
+       << "    def __len__(self) -> int: ...\n\n";
+}
+
 // ── Top-level enum emission ─────────────────────────────────────────────
 
 void emit_enum(std::ostringstream &os, BoundEnum const &e, std::string const &indent) {
@@ -2042,7 +2116,7 @@ std::string emit_pyi(Module const &module_, PyiOptions const &opts) {
     os << "from __future__ import annotations\n";
     os << "from typing import Any, ClassVar, Literal, overload\n";
     os << "from typing_extensions import deprecated\n";
-    os << "from collections.abc import Callable\n";
+    os << "from collections.abc import Callable, Iterable, Iterator, MutableMapping, MutableSequence\n";
     os << "import enum\n";
     os << "import numpy\n";
     os << "import numpy.typing\n";
@@ -2118,11 +2192,19 @@ std::string emit_pyi(Module const &module_, PyiOptions const &opts) {
     for (auto const &f : module_.functions) {
         note(submodule_of(f));
     }
+    for (auto const &o : module_.opaques) {
+        note(submodule_of(o));
+    }
 
     // Second pass: emit each submodule's block, prefixed with the
     // sentinel so the aggregator can split.
     for (auto const &sm : submodules) {
         std::ostringstream block;
+        for (auto const &o : module_.opaques) {
+            if (submodule_of(o) == sm) {
+                emit_opaque(block, o, names);
+            }
+        }
         for (auto const &e : module_.enums) {
             if (submodule_of(e) == sm) {
                 emit_enum(block, e);
