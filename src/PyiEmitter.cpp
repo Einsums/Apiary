@@ -9,6 +9,7 @@
 #include <cctype>
 #include <cstddef>
 #include <functional>
+#include <iterator>
 #include <sstream>
 #include <string>
 #include <unordered_map>
@@ -693,7 +694,18 @@ void emit_signature(std::ostringstream &os, std::vector<PyParam> const &params, 
 
 // ── Free-function emission ──────────────────────────────────────────────
 
-void emit_function(std::ostringstream &os, BoundFunction const &f, NameMap const &names);
+// One ``def`` line of a free function, rendered but not yet written. A
+// submodule's entries are collected across all of its functions before
+// any is written, because the @overload decision depends on every
+// function that binds the same Python name: two C++ overloads of one
+// free function are two BoundFunctions.
+struct RenderedFunction {
+    std::string py_name;
+    std::string signature; // "(arg: T, ...) -> Ret"
+    std::string doc;
+};
+
+std::vector<RenderedFunction> render_function(BoundFunction const &f, NameMap const &names);
 
 // Forward decls — defined further down (with the member-template
 // helpers) but the dtype-dispatcher emission below needs them.
@@ -902,20 +914,19 @@ void emit_overload_decorator(std::ostringstream &os) {
     os << "@overload\n";
 }
 
-void emit_function(std::ostringstream &os, BoundFunction const &f, NameMap const &names) {
+std::vector<RenderedFunction> render_function(BoundFunction const &f, NameMap const &names) {
     if (is_hidden(f)) {
-        return;
+        return {};
     }
     if (f.python_overloads.empty()) {
         // Templated function with no @instantiate_as: nothing to emit.
-        return;
+        return {};
     }
 
-    // Build one signature string per logical entry, then dedupe by
-    // signature within the same py_name. Two entries that differ only
-    // by C++ types collapsed to the same Python types (e.g. float and
-    // double both → Python ``float``) are indistinguishable in a stub
-    // and would otherwise produce duplicate `def` lines.
+    // Build one signature string per logical entry. Entries that differ
+    // only by C++ types collapsed to the same Python types (e.g. float
+    // and double both → Python ``float``) are indistinguishable in a
+    // stub; emit_functions drops the repeats.
     struct Rendered {
         std::string py_name;
         std::string signature; // "(arg: T, ...) -> Ret"
@@ -1042,7 +1053,7 @@ void emit_function(std::ostringstream &os, BoundFunction const &f, NameMap const
                 r.signature = render_signature(params, ret_union);
                 entries.push_back(std::move(r));
             }
-            continue; // skip the bottom dedupe-and-push, we pushed directly
+            continue; // pushed directly above
         }
         case PythonOverload::Kind::TemplateKwargsDispatcher: {
             auto const &inst   = f.instantiations[ov.instantiation_indices.front()];
@@ -1052,37 +1063,54 @@ void emit_function(std::ostringstream &os, BoundFunction const &f, NameMap const
             break;
         }
         }
-        // Skip exact duplicates from prior entries.
-        bool duplicate = false;
-        for (auto const &prev : entries) {
-            if (prev.py_name == rendered.py_name && prev.signature == rendered.signature) {
-                duplicate = true;
-                break;
-            }
-        }
-        if (!duplicate) {
-            entries.push_back(std::move(rendered));
-        }
+        entries.push_back(std::move(rendered));
     }
 
-    // Count remaining entries per py_name to decide on @overload.
-    std::unordered_map<std::string, std::size_t> per_name;
-    for (auto const &e : entries) {
-        ++per_name[e.py_name];
-    }
     // Use the function's docstring on every overload — pybind11 attaches
     // the same doc to each pybind11 overload, and pyright surfaces the
     // first match on hover. (Per-instantiation docs aren't tracked.)
+    std::vector<RenderedFunction> out;
+    out.reserve(entries.size());
+    for (auto &e : entries) {
+        out.push_back({std::move(e.py_name), std::move(e.signature), f.doc});
+    }
+    return out;
+}
+
+// Write the rendered free functions of one submodule. Entries that share
+// a Python name are written together, in order of first appearance,
+// since type checkers accept only consecutive @overload variants, and
+// every entry of a name that occurs more than once gets @overload.
+// Repeats of an earlier (name, signature) pair are dropped: C++
+// overloads whose types collapse to the same Python types are one
+// signature in a stub.
+void emit_functions(std::ostringstream &os, std::vector<RenderedFunction> const &entries) {
+    std::vector<std::string>                                               order;
+    std::unordered_map<std::string, std::vector<RenderedFunction const *>> by_name;
     for (auto const &e : entries) {
-        if (per_name[e.py_name] > 1) {
-            emit_overload_decorator(os);
+        auto &group = by_name[e.py_name];
+        if (group.empty()) {
+            order.push_back(e.py_name);
         }
-        if (f.doc.empty()) {
-            os << "def " << e.py_name << e.signature << ": ...\n";
-        } else {
-            os << "def " << e.py_name << e.signature << ":\n";
-            emit_docstring(os, f.doc, "    ");
-            os << "    ...\n";
+        bool const duplicate =
+            std::any_of(group.begin(), group.end(), [&](RenderedFunction const *prev) { return prev->signature == e.signature; });
+        if (!duplicate) {
+            group.push_back(&e);
+        }
+    }
+    for (auto const &name : order) {
+        auto const &group = by_name[name];
+        for (RenderedFunction const *e : group) {
+            if (group.size() > 1) {
+                emit_overload_decorator(os);
+            }
+            if (e->doc.empty()) {
+                os << "def " << e->py_name << e->signature << ": ...\n";
+            } else {
+                os << "def " << e->py_name << e->signature << ":\n";
+                emit_docstring(os, e->doc, "    ");
+                os << "    ...\n";
+            }
         }
     }
 }
@@ -1418,7 +1446,8 @@ void emit_class_body(std::ostringstream &os, BoundClass const &cls, ClassEmissio
     }
 
     // Constructors → __init__
-    bool const has_multiple_ctors = cls.ctors.size() > 1;
+    bool const has_multiple_ctors =
+        std::count_if(cls.ctors.begin(), cls.ctors.end(), [](BoundMethod const &c) { return !is_hidden(c) && !c.is_deleted; }) > 1;
     for (auto const &ctor : cls.ctors) {
         if (is_hidden(ctor) || ctor.is_deleted) {
             continue;
@@ -1441,32 +1470,22 @@ void emit_class_body(std::ostringstream &os, BoundClass const &cls, ClassEmissio
     // Methods (skip property accessors and destructor).
     //
     // APIARY_INSTANTIATE_MEMBER_AS fans out one Python method
-    // per directive, each with its own template-arg substitution. We
-    // pre-compute the Python name for every emission (one per regular
-    // method, N per method-with-INSTANTIATE_MEMBER_AS) so the @overload
-    // decorator counts cover both.
+    // per directive, each with its own template-arg substitution. Every
+    // emission is collected per Python name first and written once all
+    // methods are seen: separately declared C++ overloads are separate
+    // BoundMethods, and type checkers accept only consecutive @overload
+    // variants.
     auto method_emit_name = [&](BoundMethod const &m, std::string const &fallback) {
         std::string const op = operator_dunder(m);
         return op.empty() ? fallback : op;
     };
 
-    std::unordered_map<std::string, std::size_t> name_count;
-    for (auto const &m : cls.methods) {
-        if (is_hidden(m) || m.is_destructor || m.is_deleted) {
-            continue;
-        }
-        if (method_in_property(m)) {
-            continue;
-        }
-        auto const member_as = collect_member_as_bindings(m);
-        if (member_as.empty()) {
-            ++name_count[method_emit_name(m, py_name_for(m))];
-            continue;
-        }
-        for (auto const &b : member_as) {
-            ++name_count[method_emit_name(m, b.py_name)];
-        }
-    }
+    struct MethodEntry {
+        BoundMethod const *method;
+        std::string        signature;
+    };
+    std::vector<std::string>                                  method_order;
+    std::unordered_map<std::string, std::vector<MethodEntry>> method_entries;
 
     // Render a single method signature into a string so we can dedupe
     // member-as overloads whose per-binding substitutions collapse to
@@ -1480,21 +1499,19 @@ void emit_class_body(std::ostringstream &os, BoundClass const &cls, ClassEmissio
         return s.str();
     };
 
+    // Repeats of an earlier (name, staticness, signature) are dropped:
+    // overloads whose types collapse to the same Python types are one
+    // signature in a stub.
     auto emit_one_method = [&](BoundMethod const &m, std::string const &py, std::string const &signature) {
-        bool const ovl = name_count[py] > 1;
-        if (ovl) {
-            os << "    @overload\n";
+        auto &group = method_entries[py];
+        if (group.empty()) {
+            method_order.push_back(py);
         }
-        if (m.is_static) {
-            os << "    @staticmethod\n";
-        }
-        os << "    def " << py << signature;
-        if (m.doc.empty()) {
-            os << ": ...\n";
-        } else {
-            os << ":\n";
-            emit_docstring(os, m.doc, "        ");
-            os << "        ...\n";
+        bool const duplicate = std::any_of(group.begin(), group.end(), [&](MethodEntry const &prev) {
+            return prev.method->is_static == m.is_static && prev.signature == signature;
+        });
+        if (!duplicate) {
+            group.push_back({&m, signature});
         }
     };
 
@@ -1623,12 +1640,6 @@ void emit_class_body(std::ostringstream &os, BoundClass const &cls, ClassEmissio
                     args_pref += ", ";
                 }
 
-                // name_count was incremented once per directive; the
-                // dispatcher emits `group.size() + 1` lines (N
-                // Literal overloads plus the fallback) — bump up so
-                // every emitted line gets the @overload decorator.
-                name_count[py] += 1; // for the fallback
-
                 // The dtype selector is spliced on as text, AFTER the real
                 // arguments have been rendered, so the invariant
                 // first_required_after_optional() enforces inside
@@ -1653,27 +1664,33 @@ void emit_class_body(std::ostringstream &os, BoundClass const &cls, ClassEmissio
             }
 
             // ── Plain @overload set ──────────────────────────────
-            // Dedupe identical post-resolution signatures (e.g. binding
-            // sets that collapse to the same Python types after scalar
-            // mapping). Adjust name_count so the @overload decorator
-            // only fires when distinct signatures remain.
-            std::vector<std::string>                         seen;
-            std::vector<std::pair<std::string, std::string>> to_emit;
+            // emit_one_method drops identical post-resolution signatures
+            // (binding sets that collapse to the same Python types after
+            // scalar mapping).
             for (auto const *b : group) {
-                std::string const sig = render_method_sig(m, b->tparam_names, b->tparam_values);
-                if (std::find(seen.begin(), seen.end(), sig) != seen.end()) {
-                    if (name_count[py] > 0) {
-                        --name_count[py];
-                    }
-                    continue;
-                }
-                seen.push_back(sig);
-                to_emit.emplace_back(py, sig);
-            }
-            for (auto const &[emit_py, emit_sig] : to_emit) {
-                emit_one_method(m, emit_py, emit_sig);
+                emit_one_method(m, py, render_method_sig(m, b->tparam_names, b->tparam_values));
             }
             wrote_anything = true;
+        }
+    }
+
+    for (auto const &py : method_order) {
+        auto const &group = method_entries[py];
+        for (auto const &e : group) {
+            if (group.size() > 1) {
+                os << "    @overload\n";
+            }
+            if (e.method->is_static) {
+                os << "    @staticmethod\n";
+            }
+            os << "    def " << py << e.signature;
+            if (e.method->doc.empty()) {
+                os << ": ...\n";
+            } else {
+                os << ":\n";
+                emit_docstring(os, e.method->doc, "        ");
+                os << "        ...\n";
+            }
         }
     }
 
@@ -1901,11 +1918,14 @@ std::string emit_pyi(Module const &module_, PyiOptions const &opts) {
                 emit_class(block, c, names);
             }
         }
+        std::vector<RenderedFunction> functions;
         for (auto const &f : module_.functions) {
             if (submodule_of(f) == sm) {
-                emit_function(block, f, names);
+                auto rendered = render_function(f, names);
+                functions.insert(functions.end(), std::make_move_iterator(rendered.begin()), std::make_move_iterator(rendered.end()));
             }
         }
+        emit_functions(block, functions);
         std::string const text = block.str();
         if (text.empty()) {
             continue;

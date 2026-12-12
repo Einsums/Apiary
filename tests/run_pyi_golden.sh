@@ -60,6 +60,7 @@ readonly CASES=(
     "fixture_cross_module|cross_module.hpp|cross_module.pyi.golden"
     "fixture_docstrings|docstrings.hpp|docstrings.pyi.golden"
     "fixture_exceptions|exceptions.hpp|exceptions.pyi.golden"
+    "fixture_overloads|overloads.hpp|overloads.pyi.golden"
 )
 
 # Run the tool with --stub-output, writing the stub to $1. The .cpp output is
