@@ -564,6 +564,14 @@ Three things pybind11 can express and nanobind cannot are refused under `--targe
 - a holder other than `std::shared_ptr` / `std::unique_ptr`;
 - `APIARY_BUFFER_FROM`, whose helper returns `pybind11::buffer_info` (use `APIARY_BUFFER_PROTOCOL_STD`, which works under both).
 
+Both libraries pass a bound class to C++ through their class caster, which limits how a parameter may take it.
+A function, method or constructor that takes one in a way its library cannot convert is refused with the `unbindable-parameter` diagnostic (an error by default) and left out of the binding, instead of making code that does not compile:
+
+- a move-only class by value, under either library (take it by reference);
+- any bound class by rvalue reference (`T &&`), under pybind11, whose class caster yields only an lvalue; nanobind takes it.
+
+A type Apiary does not bind, such as `std::string` or one with a caster of its own, is not judged.
+
 nanobind 3.0 or newer is required, and `apiary_find_backend` and the module helpers refuse an older one.
 The 2.x headers call `alloca` from `nb_call.h` without declaring it under `Py_LIMITED_API` (2.8 fails to compile; 2.9 through 2.15 carry the same call), so 2.x cannot give a stable-ABI build, and a 2.x extension cannot share types with a 3.x one in any case.
 The generated code is tested against 3.0.1 and 3.1.

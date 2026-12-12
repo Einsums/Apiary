@@ -688,7 +688,9 @@ void prepare_trampolines(Module &module_) {
     }
 
     std::set<std::string> smart_roots;
-    for (auto const &[key, cls] : classes) {
+    for (auto const &entry : classes) {
+        BoundClass *const  cls = entry.second;
+        std::string const &key = entry.first;
         if (!has(*cls, "trampoline") || hidden(*cls)) {
             continue;
         }
@@ -742,6 +744,97 @@ void prepare_trampolines(Module &module_) {
             cls->smart_holder = true;
         }
     }
+}
+
+namespace {
+
+// The classes Apiary binds, by class_key, and the spellings of its
+// APIARY_OPAQUE containers.
+// NOLINTNEXTLINE(misc-no-recursion)
+void collect_bound_types(std::vector<BoundClass> const &classes, std::set<std::string> &out) {
+    for (BoundClass const &cls : classes) {
+        if (!hidden(cls)) {
+            out.insert(class_key(cls.qualified_name));
+        }
+        collect_bound_types(cls.nested_classes, out);
+    }
+}
+
+class UnbindableParameters {
+  public:
+    UnbindableParameters(Module const &module_, bool nanobind) : _nanobind(nanobind) {
+        collect_bound_types(module_.classes, _classes);
+        for (BoundOpaque const &o : module_.opaques) {
+            _opaques.insert(o.spellings.begin(), o.spellings.end());
+        }
+    }
+
+    // The reason `p` cannot be converted, or empty.
+    std::string why(BoundParam const &p) const {
+        if (p.class_type.empty() || (_classes.count(class_key(p.class_type)) == 0U && _opaques.count(p.class_type) == 0U)) {
+            return {};
+        }
+        std::string const lib = _nanobind ? "nanobind" : "pybind11";
+        if (p.passing == ParamPassing::Value && p.move_only) {
+            return "'" + p.class_type + "' cannot be copied, and " + lib +
+                   " cannot move a bound object out of its Python object into a parameter taken by value. Take it by reference";
+        }
+        if (p.passing == ParamPassing::RvalueRef && !_nanobind) {
+            return "pybind11 converts a bound class to an lvalue, which a parameter taken by rvalue reference cannot bind to. Take it by "
+                   "reference" +
+                   std::string(p.move_only ? "" : " or by value");
+        }
+        return {};
+    }
+
+    // True, after reporting it, when `fn` has a parameter that cannot be converted.
+    bool refuse(BoundEntityCommon const &fn, std::vector<BoundParam> const &params, std::string const &what) const {
+        if (hidden(fn)) {
+            return false;
+        }
+        for (BoundParam const &p : params) {
+            std::string const reason = why(p);
+            if (!reason.empty()) {
+                diag::report("unbindable-parameter", fn.location,
+                             what + " '" + fn.qualified_name + "' is not bound: its parameter '" + p.name + "' (" + p.type + ") " +
+                                 "cannot be converted. " + reason + ", or hide it with APIARY_HIDE.");
+                return true;
+            }
+        }
+        return false;
+    }
+
+  private:
+    bool                  _nanobind;
+    std::set<std::string> _classes;
+    std::set<std::string> _opaques;
+};
+
+// NOLINTNEXTLINE(misc-no-recursion)
+void filter_parameters(std::vector<BoundClass> &classes, UnbindableParameters const &check) {
+    for (BoundClass &cls : classes) {
+        if (cls.is_external) {
+            continue;
+        }
+        auto const refuse = [&](std::vector<BoundMethod> &methods, std::string const &what) {
+            auto const drop = std::remove_if(methods.begin(), methods.end(),
+                                             [&](BoundMethod const &m) { return !m.is_deleted && check.refuse(m, m.params, what); });
+            methods.erase(drop, methods.end());
+        };
+        refuse(cls.ctors, "the constructor");
+        refuse(cls.methods, "the method");
+        filter_parameters(cls.nested_classes, check);
+    }
+}
+
+} // namespace
+
+void report_unbindable_parameters(Module &module_, bool nanobind) {
+    UnbindableParameters const check(module_, nanobind);
+    auto const                 drop = std::remove_if(module_.functions.begin(), module_.functions.end(),
+                                                     [&](BoundFunction const &f) { return check.refuse(f, f.params, "the function"); });
+    module_.functions.erase(drop, module_.functions.end());
+    filter_parameters(module_.classes, check);
 }
 
 void drop_unbindable_names(Module &module_) {

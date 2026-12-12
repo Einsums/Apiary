@@ -117,6 +117,21 @@ void report_name_collisions(Module const &module_);
 /// @param module_ The module to update in place.
 void prepare_trampolines(Module &module_);
 
+/// @brief Report and drop the functions whose parameters the binding library cannot convert.
+///
+/// A class Apiary binds reaches C++ through the library's class caster, which
+/// cannot move a move-only object into a by-value parameter (either library)
+/// and, under pybind11, yields only an lvalue, which no ``T &&`` parameter
+/// takes. Such a function, method or constructor would not compile, so it is
+/// reported as ``unbindable-parameter`` and left out; with the check silenced,
+/// the rest of the module still binds. Classes Apiary does not bind are not
+/// judged: they may have a converting caster of their own (as Eigen's types
+/// do, which take ``T &&``), and APIARY_OPAQUE containers count as bound.
+///
+/// @param module_ The module to filter in place.
+/// @param nanobind True when emitting for nanobind, which takes a class by ``T &&``.
+void report_unbindable_parameters(Module &module_, bool nanobind);
+
 /// @brief One C++ parameter after a template parameter pack has been expanded.
 struct ExpandedParam {
     /// Concrete parameter type, with the pack's template parameter substituted.

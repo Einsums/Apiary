@@ -90,6 +90,16 @@ struct BoundEntityCommon {
 /// @note `py_type` and `default_value_py` carry the Python-stub forms — a
 /// best-effort translation populated alongside the C++ form. The .pyi
 /// emitter consumes these; the C++ emitter ignores them.
+/// @brief How a parameter receives its argument.
+enum class ParamPassing {
+    /// By value (a pointer is a value too).
+    Value,
+    /// ``T &`` or ``T const &``.
+    LvalueRef,
+    /// ``T &&``.
+    RvalueRef,
+};
+
 struct BoundParam {
     /// Parameter name.
     std::string name;
@@ -107,6 +117,15 @@ struct BoundParam {
     std::optional<std::string> default_value;
     /// Python-stub form of the default value.
     std::optional<std::string> default_value_py;
+    /// How the parameter is passed.
+    ParamPassing passing = ParamPassing::Value;
+    /// When the type, its reference and qualifiers removed, is a class: its
+    /// canonical spelling. Empty otherwise, and for a type that depends on a
+    /// template parameter. report_unbindable_parameters reads it.
+    std::string class_type;
+    /// For a class_type: no usable copy constructor (deleted, not public, or
+    /// not generated), so an argument can only be moved in.
+    bool move_only = false;
 };
 
 /// @brief The three kinds of C++ template parameter.

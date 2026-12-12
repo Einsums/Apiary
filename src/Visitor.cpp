@@ -73,6 +73,50 @@ std::string print_expr(clang::Expr const *e, clang::ASTContext const &ctx) {
 
 // Build the BoundParam list for a function/method declaration. Default
 // argument expressions are captured as their pretty-printed source form.
+// Whether a class has a usable copy constructor: a declared one that is
+// public and not deleted, or an implicit one that would be. The implicit one
+// is only declared once something needs it, so when it is not there yet this
+// works out the core rules for it: a user-declared move constructor or move
+// assignment deletes it, as does a base or member that cannot be copied or a
+// member that is an rvalue reference. A class without a definition is taken
+// to copy, so nothing is refused on a guess.
+// NOLINTNEXTLINE(misc-no-recursion)
+bool copy_constructible(clang::CXXRecordDecl const *rd, int depth = 0) {
+    rd = rd != nullptr ? rd->getDefinition() : nullptr;
+    if (rd == nullptr || depth > 32) {
+        return true;
+    }
+    bool declared = false;
+    for (clang::CXXConstructorDecl const *ctor : rd->ctors()) {
+        if (ctor->isCopyConstructor()) {
+            declared = true;
+            if (!ctor->isDeleted() && ctor->getAccess() == clang::AS_public) {
+                return true;
+            }
+        }
+    }
+    if (declared || rd->hasUserDeclaredMoveConstructor() || rd->hasUserDeclaredMoveAssignment()) {
+        return false;
+    }
+    auto copies = [&](clang::QualType t) {
+        t = t.getCanonicalType();
+        while (auto const *arr = llvm::dyn_cast<clang::ArrayType>(t.getTypePtr())) {
+            t = arr->getElementType().getCanonicalType();
+        }
+        if (t->isRValueReferenceType()) {
+            return false;
+        }
+        auto const *member = t->getAsCXXRecordDecl();
+        return member == nullptr || t->isReferenceType() || copy_constructible(member, depth + 1);
+    };
+    for (clang::CXXBaseSpecifier const &base : rd->bases()) {
+        if (!copies(base.getType())) {
+            return false;
+        }
+    }
+    return std::all_of(rd->field_begin(), rd->field_end(), [&](clang::FieldDecl const *f) { return copies(f->getType()); });
+}
+
 std::vector<BoundParam> build_params(clang::FunctionDecl const *fn, clang::ASTContext const &ctx) {
     std::vector<BoundParam> params;
     params.reserve(fn->getNumParams());
@@ -82,6 +126,20 @@ std::vector<BoundParam> build_params(clang::FunctionDecl const *fn, clang::ASTCo
         bp.type           = translate_type(p->getType(), ctx);
         bp.type_canonical = translate_type(p->getType().getCanonicalType(), ctx);
         bp.py_type        = translate_python_type(p->getType(), ctx);
+
+        clang::QualType const type = p->getType();
+        if (type->isLValueReferenceType()) {
+            bp.passing = ParamPassing::LvalueRef;
+        } else if (type->isRValueReferenceType()) {
+            bp.passing = ParamPassing::RvalueRef;
+        }
+        clang::QualType const value = type.getNonReferenceType().getCanonicalType().getUnqualifiedType();
+        if (!value->isDependentType()) {
+            if (clang::CXXRecordDecl const *rd = value->getAsCXXRecordDecl()) {
+                bp.class_type = translate_type(value, ctx);
+                bp.move_only  = !copy_constructible(rd);
+            }
+        }
         if (p->hasDefaultArg() && !p->hasUninstantiatedDefaultArg()) {
             if (clang::Expr const *def = p->getDefaultArg()) {
                 std::string printed = print_expr(def, ctx);

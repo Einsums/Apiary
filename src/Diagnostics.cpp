@@ -54,6 +54,9 @@ std::vector<Check> &registry() {
         {"invalid-trampoline", Severity::Error, "APIARY_TRAMPOLINE on a class that cannot have one; the class is bound without it"},
         {"trampoline-abstract", Severity::Error,
          "APIARY_TRAMPOLINE on an abstract class with a pure virtual method that is not exposed, which Python cannot implement"},
+        {"unbindable-parameter", Severity::Error,
+         "a parameter the binding library cannot convert (a move-only class by value, or under pybind11 a class by rvalue reference); "
+         "the function is left out"},
         {"unresolved-pickle", Severity::Error, "APIARY_PICKLE names functions that are not there; the class does not pickle"},
         {"unsupported-opaque", Severity::Error,
          "APIARY_OPAQUE on an alias of a type other than std::vector, std::map or std::unordered_map; it is not bound"},

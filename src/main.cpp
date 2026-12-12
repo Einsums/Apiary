@@ -521,6 +521,7 @@ int main(int argc, char const **argv) {
     apiary::escape_python_keywords(g_module);
     apiary::drop_unbindable_names(g_module);
     apiary::report_name_collisions(g_module);
+    apiary::report_unbindable_parameters(g_module, g_target == apiary::Target::Nanobind);
     apiary::prepare_trampolines(g_module);
 
     apiary::EmitOptions opts;

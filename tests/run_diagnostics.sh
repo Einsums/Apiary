@@ -148,6 +148,52 @@ struct APIARY_EXPOSE APIARY_HOLDER(std::unique_ptr) Leaf : Root {
 } // namespace einsums::fixture
 HPP
 
+# Parameters the binding library cannot convert, which would not compile:
+# a bound move-only class by value (both libraries), and a bound class by
+# rvalue reference (pybind11 only). Bone deletes its copy constructor; Box
+# loses it to a user-declared move constructor; Kept to a member that
+# cannot be copied. Taken by const reference, by value when copyable, or
+# as a class Apiary does not bind (which may have its own caster), nothing is
+# reported; nor is a hidden function.
+cat > "${WORK}/unbindable_parameters.hpp" <<'HPP'
+#pragma once
+#include <apiary/Annotations.hpp>
+namespace einsums::fixture {
+struct APIARY_EXPOSE Bone {
+    APIARY_EXPOSE Bone();
+    Bone(Bone const &) = delete;
+    Bone(Bone &&);
+};
+struct APIARY_EXPOSE Box {
+    APIARY_EXPOSE Box();
+    Box(Box &&);
+};
+struct APIARY_EXPOSE Tag {
+    APIARY_EXPOSE Tag();
+};
+struct Unbound {
+    Unbound(Unbound const &) = delete;
+    Unbound(Unbound &&);
+};
+struct APIARY_EXPOSE Kept {
+    APIARY_EXPOSE explicit Kept(Bone bone);
+    APIARY_EXPOSE explicit Kept(int size);
+    APIARY_EXPOSE void store(Box box);
+    APIARY_EXPOSE void look(Box const &box);
+    Bone bone;
+};
+APIARY_EXPOSE void bury(Bone bone);
+APIARY_EXPOSE void chew(Bone &&bone);
+APIARY_EXPOSE void tag(Tag &&tag);
+APIARY_EXPOSE void copy_tag(Tag tag);
+APIARY_EXPOSE void sniff(Bone const &bone);
+APIARY_EXPOSE void foreign(Unbound &&value);
+APIARY_EXPOSE void foreign_value(Unbound value);
+APIARY_EXPOSE APIARY_HIDE void hidden(Bone bone);
+APIARY_EXPOSE void hold(Kept kept);
+} // namespace einsums::fixture
+HPP
+
 # Docs-mode reports. A documented signature that names an undocumented type has
 # nothing to resolve that name to in the C++ reference; the reference report
 # must name it (and the documented entity that refers to it), and must stay
@@ -316,6 +362,12 @@ collect() {
     echo
     echo "### APIARY_TRAMPOLINE where it cannot work (refused)"
     collect_path "${WORK}/trampoline_invalid.hpp"
+    echo
+    echo "### parameters pybind11 cannot convert (refused)"
+    collect_path "${WORK}/unbindable_parameters.hpp" --target pybind11
+    echo
+    echo "### parameters nanobind cannot convert (refused; it takes a class by rvalue reference)"
+    collect_path "${WORK}/unbindable_parameters.hpp" --target nanobind
     echo
     echo "### a check silenced"
     collect qualifiers.hpp --diagnostic=moved-from-self=ignored

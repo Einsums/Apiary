@@ -39,6 +39,24 @@ trampoline_invalid.hpp:32:53: error: apiary: 'einsums::fixture::Leaf' shares a c
 apiary: 6 diagnostic error(s), 0 warning(s)
 apiary: 6 error(s); refusing to write the generated file.
 
+### parameters pybind11 cannot convert (refused)
+unbindable_parameters.hpp:27:20: error: apiary: the function 'einsums::fixture::bury' is not bound: its parameter 'bone' (einsums::fixture::Bone) cannot be converted. 'einsums::fixture::Bone' cannot be copied, and pybind11 cannot move a bound object out of its Python object into a parameter taken by value. Take it by reference, or hide it with APIARY_HIDE. [unbindable-parameter]
+unbindable_parameters.hpp:28:20: error: apiary: the function 'einsums::fixture::chew' is not bound: its parameter 'bone' (einsums::fixture::Bone &&) cannot be converted. pybind11 converts a bound class to an lvalue, which a parameter taken by rvalue reference cannot bind to. Take it by reference, or hide it with APIARY_HIDE. [unbindable-parameter]
+unbindable_parameters.hpp:29:20: error: apiary: the function 'einsums::fixture::tag' is not bound: its parameter 'tag' (einsums::fixture::Tag &&) cannot be converted. pybind11 converts a bound class to an lvalue, which a parameter taken by rvalue reference cannot bind to. Take it by reference or by value, or hide it with APIARY_HIDE. [unbindable-parameter]
+unbindable_parameters.hpp:35:20: error: apiary: the function 'einsums::fixture::hold' is not bound: its parameter 'kept' (einsums::fixture::Kept) cannot be converted. 'einsums::fixture::Kept' cannot be copied, and pybind11 cannot move a bound object out of its Python object into a parameter taken by value. Take it by reference, or hide it with APIARY_HIDE. [unbindable-parameter]
+unbindable_parameters.hpp:21:28: error: apiary: the constructor 'einsums::fixture::Kept::Kept' is not bound: its parameter 'bone' (einsums::fixture::Bone) cannot be converted. 'einsums::fixture::Bone' cannot be copied, and pybind11 cannot move a bound object out of its Python object into a parameter taken by value. Take it by reference, or hide it with APIARY_HIDE. [unbindable-parameter]
+unbindable_parameters.hpp:23:24: error: apiary: the method 'einsums::fixture::Kept::store' is not bound: its parameter 'box' (einsums::fixture::Box) cannot be converted. 'einsums::fixture::Box' cannot be copied, and pybind11 cannot move a bound object out of its Python object into a parameter taken by value. Take it by reference, or hide it with APIARY_HIDE. [unbindable-parameter]
+apiary: 6 diagnostic error(s), 0 warning(s)
+apiary: 6 error(s); refusing to write the generated file.
+
+### parameters nanobind cannot convert (refused; it takes a class by rvalue reference)
+unbindable_parameters.hpp:27:20: error: apiary: the function 'einsums::fixture::bury' is not bound: its parameter 'bone' (einsums::fixture::Bone) cannot be converted. 'einsums::fixture::Bone' cannot be copied, and nanobind cannot move a bound object out of its Python object into a parameter taken by value. Take it by reference, or hide it with APIARY_HIDE. [unbindable-parameter]
+unbindable_parameters.hpp:35:20: error: apiary: the function 'einsums::fixture::hold' is not bound: its parameter 'kept' (einsums::fixture::Kept) cannot be converted. 'einsums::fixture::Kept' cannot be copied, and nanobind cannot move a bound object out of its Python object into a parameter taken by value. Take it by reference, or hide it with APIARY_HIDE. [unbindable-parameter]
+unbindable_parameters.hpp:21:28: error: apiary: the constructor 'einsums::fixture::Kept::Kept' is not bound: its parameter 'bone' (einsums::fixture::Bone) cannot be converted. 'einsums::fixture::Bone' cannot be copied, and nanobind cannot move a bound object out of its Python object into a parameter taken by value. Take it by reference, or hide it with APIARY_HIDE. [unbindable-parameter]
+unbindable_parameters.hpp:23:24: error: apiary: the method 'einsums::fixture::Kept::store' is not bound: its parameter 'box' (einsums::fixture::Box) cannot be converted. 'einsums::fixture::Box' cannot be copied, and nanobind cannot move a bound object out of its Python object into a parameter taken by value. Take it by reference, or hide it with APIARY_HIDE. [unbindable-parameter]
+apiary: 4 diagnostic error(s), 0 warning(s)
+apiary: 4 error(s); refusing to write the generated file.
+
 ### a check silenced
 
 ### what nanobind cannot express (refused under --target nanobind)
