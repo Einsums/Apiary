@@ -130,7 +130,9 @@ struct table {
     }
 };
 
-// The argument for parameter i, positional or by keyword, borrowed; null when absent.
+// The argument for parameter i, positional or by keyword, borrowed; null when
+// absent. Borrowing from kwargs is safe without the GIL too: pybind11 builds
+// the dict for this call, and no other thread can reach it.
 inline PyObject *find(py::args const &args, py::kwargs const &kwargs, std::size_t i, char const *name) {
     if (i < static_cast<std::size_t>(PyTuple_GET_SIZE(args.ptr()))) {
         return PyTuple_GET_ITEM(args.ptr(), static_cast<Py_ssize_t>(i));
@@ -205,7 +207,12 @@ struct w00d22c5b32f29640 {
 
 } // namespace apiary_deprecated
 
-PYBIND11_MODULE(fixture_docstrings, m) {
+#if defined(APIARY_FREE_THREADED)
+#    define APIARY_DETAIL_MODULE_GIL py::mod_gil_not_used()
+#else
+#    define APIARY_DETAIL_MODULE_GIL py::mod_gil_used()
+#endif
+PYBIND11_MODULE(fixture_docstrings, m, APIARY_DETAIL_MODULE_GIL) {
     m.def("every_section", static_cast<double (*)(double, double)>(&einsums::fixture::every_section), py::arg("value"), py::arg("factor"),
           py::call_guard<apiary_deprecated::we652da77cd4c4c17>(), R"einsums(Every section at once.
 

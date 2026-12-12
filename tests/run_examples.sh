@@ -17,18 +17,21 @@
 # The optional ninth argument picks the binding library the examples are built
 # against (APIARY_BACKEND); each example's test script is the same under both,
 # so the two runs hold pybind11 and nanobind to one behavior. An optional tenth
-# argument of STABLE_ABI builds them against the stable ABI (APIARY_STABLE_ABI).
+# argument of STABLE_ABI builds them against the stable ABI (APIARY_STABLE_ABI);
+# one of FREE_THREADED builds them free-threaded (APIARY_FREE_THREADED), which
+# needs a free-threaded <python>, and checks that importing them leaves the GIL
+# off.
 #
 # Invocation:
 #     run_examples.sh <source-dir> <build-dir> <cmake> <python> <generator> \
 #                     <build-type> <c-compiler> <cxx-compiler> [pybind11|nanobind] \
-#                     [STABLE_ABI]
+#                     [STABLE_ABI|FREE_THREADED]
 
 set -euo pipefail
 
 if [[ $# -lt 8 || $# -gt 10 ]]; then
     echo "usage: $0 <source-dir> <build-dir> <cmake> <python> <generator>" \
-         "<build-type> <c-compiler> <cxx-compiler> [pybind11|nanobind] [STABLE_ABI]" >&2
+         "<build-type> <c-compiler> <cxx-compiler> [pybind11|nanobind] [STABLE_ABI|FREE_THREADED]" >&2
     exit 64
 fi
 
@@ -43,10 +46,19 @@ readonly CXX_="$8"
 readonly BACKEND="${9:-pybind11}"
 readonly ABI="${10:-}"
 case "${ABI}" in
-    "") readonly STABLE_ABI=OFF ;;
-    STABLE_ABI) readonly STABLE_ABI=ON ;;
-    *) echo "unknown ABI '${ABI}' (expected STABLE_ABI or nothing)" >&2; exit 64 ;;
+    "") readonly STABLE_ABI=OFF FREE_THREADED=OFF ;;
+    STABLE_ABI) readonly STABLE_ABI=ON FREE_THREADED=OFF ;;
+    FREE_THREADED) readonly STABLE_ABI=OFF FREE_THREADED=ON ;;
+    *) echo "unknown ABI '${ABI}' (expected STABLE_ABI, FREE_THREADED or nothing)" >&2; exit 64 ;;
 esac
+
+# A free-threaded check means nothing on a Python with a GIL, where every
+# module imports the same whatever it declares.
+if [[ "${FREE_THREADED}" == ON ]] \
+    && ! "${PY}" -c 'import sysconfig, sys; sys.exit(0 if sysconfig.get_config_var("Py_GIL_DISABLED") else 1)'; then
+    echo "FREE_THREADED needs a free-threaded Python; ${PY} has a GIL" >&2
+    exit 64
+fi
 
 # A stable-ABI build is only one on Python 3.12 and newer: nanobind ignores
 # STABLE_ABI below that and builds an ordinary extension, which would pass every
@@ -140,6 +152,7 @@ for case in "${CASES[@]}"; do
         -DPython_EXECUTABLE="${PY}" \
         -DAPIARY_BACKEND="${BACKEND}" \
         -DAPIARY_STABLE_ABI="${STABLE_ABI}" \
+        -DAPIARY_FREE_THREADED="${FREE_THREADED}" \
         >"${WORK}/${name}.configure.log" 2>&1 \
         || { cat "${WORK}/${name}.configure.log" >&2; fail "${name}: configure"; }
 
@@ -190,6 +203,19 @@ for case in "${CASES[@]}"; do
         || { cat "${WORK}/${name}.run.log" >&2; fail "${name}: import/run"; }
     grep -q "OK" "${WORK}/${name}.run.log" \
         || { cat "${WORK}/${name}.run.log" >&2; fail "${name}: test did not report OK"; }
+
+    # A module that does not declare itself free-threaded still imports on a
+    # free-threaded Python, which turns the GIL back on with a warning; only
+    # asking afterwards tells the two apart. Every extension the example builds.
+    if [[ "${FREE_THREADED}" == ON ]]; then
+        modules="$(cd "${bin}" && find "${name}" -name '_*.so' -o -name '_*.pyd' | sed -E 's|\.[^/]*$||; s|/|.|g')"
+        [[ -n "${modules}" ]] || fail "${name}: no extension module was built"
+        for module in ${modules}; do
+            PYTHONPATH="$(native "${bin}")" "${PY}" -W error -c \
+                "import sys, importlib; importlib.import_module('${module}'); sys.exit(1 if sys._is_gil_enabled() else 0)" \
+                || fail "${name}: importing ${module} turned the GIL back on"
+        done
+    fi
 
     # The stubs sit in the package, beside the _core they describe, where a
     # type checker looks for ``import greeter``.

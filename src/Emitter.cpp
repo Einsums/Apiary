@@ -3085,7 +3085,9 @@ struct table {
     }
 };
 
-// The argument for parameter i, positional or by keyword, borrowed; null when absent.
+// The argument for parameter i, positional or by keyword, borrowed; null when
+// absent. Borrowing from kwargs is safe without the GIL too: pybind11 builds
+// the dict for this call, and no other thread can reach it.
 inline PyObject *find(py::args const &args, py::kwargs const &kwargs, std::size_t i, char const *name) {
     if (i < static_cast<std::size_t>(PyTuple_GET_SIZE(args.ptr()))) {
         return PyTuple_GET_ITEM(args.ptr(), static_cast<Py_ssize_t>(i));
@@ -3233,6 +3235,25 @@ void emit_repr_helpers(llvm::raw_string_ostream &os, Module const &module_) {
     if (any_class_has(module_.classes, "repr") || any_class_has(module_.classes, "repr_from")) {
         os << kReprHelpers;
     }
+}
+
+// The module definition's opening line. Whether the module runs without the
+// GIL is the build's choice, made once for the extension (FREE_THREADED on
+// apiary_add_extension_module / apiary_aggregate_extension, which defines
+// APIARY_FREE_THREADED): pybind11 takes it as a module option here, nanobind
+// from its own FREE_THREADED build option (NB_FREE_THREADED), with nothing to
+// write in the module.
+void emit_module_opening(llvm::raw_string_ostream &os, std::string const &module_name, Backend const &b) {
+    if (b.is_nanobind()) {
+        os << b.module_macro << "(" << module_name << ", m) {\n";
+        return;
+    }
+    os << "#if defined(APIARY_FREE_THREADED)\n"
+       << "#    define APIARY_DETAIL_MODULE_GIL py::mod_gil_not_used()\n"
+       << "#else\n"
+       << "#    define APIARY_DETAIL_MODULE_GIL py::mod_gil_used()\n"
+       << "#endif\n"
+       << b.module_macro << "(" << module_name << ", m, APIARY_DETAIL_MODULE_GIL) {\n";
 }
 
 // Containers bound opaquely (APIARY_OPAQUE) are opaque in every TU of the
@@ -3467,7 +3488,7 @@ std::string emit(Module const &module_, EmitOptions const &opts) {
     if (use_register_form) {
         os << "void " << opts.register_function_name << "(" << b.ns << "::module_ &m) {\n";
     } else {
-        os << b.module_macro << "(" << opts.module_name << ", m) {\n";
+        emit_module_opening(os, opts.module_name, b);
     }
 
     // Build the set of bound class qualified names so emit_class_body can
@@ -3983,7 +4004,7 @@ std::vector<ShardFile> emit_shards(Module const &module_, EmitOptions const &opt
             if (use_register_form) {
                 os << "void " << opts.register_function_name << "(" << b.ns << "::module_ &m) {\n";
             } else {
-                os << b.module_macro << "(" << opts.module_name << ", m) {\n";
+                emit_module_opening(os, opts.module_name, b);
             }
             for (std::size_t j = 0; j < shards.size(); ++j) {
                 os << "    " << basefn << "__shard" << j << "(m);\n";

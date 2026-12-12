@@ -656,6 +656,31 @@ if(EINSUMS_WITH_TESTS OR CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
                 message(STATUS "apiary: nanobind not importable - skipping apiary_nanobind_examples test")
             endif()
 
+            # The examples again, free-threaded (APIARY_FREE_THREADED), on a free-threaded
+            # Python: importing each must leave the GIL off. The Python apiary itself is tested
+            # with has a GIL, so this one is named separately, with pybind11 and nanobind
+            # installed in it.
+            set(APIARY_TEST_FREE_THREADED_PYTHON "" CACHE FILEPATH
+                "A free-threaded Python (3.13t or newer, with pybind11 and nanobind) to build and import the examples with; empty skips the test")
+            if(APIARY_TEST_FREE_THREADED_PYTHON)
+                foreach(_apiary_ft_backend IN ITEMS pybind11 nanobind)
+                    add_test(NAME apiary_${_apiary_ft_backend}_free_threaded_examples
+                        COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_examples.sh"
+                                "${CMAKE_CURRENT_SOURCE_DIR}"
+                                "${CMAKE_CURRENT_BINARY_DIR}"
+                                "${CMAKE_COMMAND}"
+                                "${APIARY_TEST_FREE_THREADED_PYTHON}"
+                                "${CMAKE_GENERATOR}"
+                                "$<IF:$<BOOL:${CMAKE_BUILD_TYPE}>,${CMAKE_BUILD_TYPE},Release>"
+                                "${CMAKE_C_COMPILER}"
+                                "${CMAKE_CXX_COMPILER}"
+                                ${_apiary_ft_backend}
+                                FREE_THREADED
+                    )
+                    set_tests_properties(apiary_${_apiary_ft_backend}_free_threaded_examples PROPERTIES TIMEOUT 900)
+                endforeach()
+            endif()
+
             # The examples again with MSVC's cl.exe, on Windows. The suites above
             # compile with the compiler apiary was built with, which on Windows is
             # clang-cl, and generated code that clang accepts is not code cl.exe

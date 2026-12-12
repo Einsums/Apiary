@@ -52,6 +52,15 @@ if(DEFINED Apiary_FOUND AND NOT Apiary_FOUND)
 endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/ApiaryTargets.cmake")
+# An imported target's include directory is a system one (-isystem) by default, searched after
+# any the toolchain adds itself. A conda compiler adds its environment's include directory that
+# way, so an Apiary installed in the environment would shadow the one found here, and a consumer
+# would compile against headers from another release. As plain -I it wins.
+if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.25)
+    set_property(TARGET apiary::annotations PROPERTY SYSTEM FALSE)
+elseif(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
+    set_property(TARGET apiary::annotations PROPERTY IMPORTED_NO_SYSTEM TRUE)
+endif()
 if(APIARY_TOOL_FOUND)
     include("${CMAKE_CURRENT_LIST_DIR}/ApiaryTool.cmake")
 endif()

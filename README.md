@@ -514,9 +514,10 @@ The pieces, all in `cmake/ApiaryBackend.cmake`:
 
 - **`apiary_find_backend([BACKEND <lib>] [VERSION <v> [EXACT]])`** finds Python and the library, enforces its floor, and sets `APIARY_BACKEND` and `APIARY_BACKEND_VERSION` for the calling directory.
   `VERSION` is a minimum, or with `EXACT` the one release to accept, which is how an installed package pins its consumers to the release it was built with.
-- **`apiary_add_extension_module(<name> [BACKEND <lib>] [NOMINSIZE] [OPTIONS <opt>...] <source>...)`** builds a hand-written module with the same library, as `apiary_aggregate_extension` builds the generated one.
+- **`apiary_add_extension_module(<name> [BACKEND <lib>] [NOMINSIZE] [FREE_THREADED] [OPTIONS <opt>...] <source>...)`** builds a hand-written module with the same library, as `apiary_aggregate_extension` builds the generated one.
 - **`NOMINSIZE`**, on either of those, keeps the build type's optimization level; nanobind otherwise builds for size, and pybind11 never does.
   `ADD_MODULE_OPTIONS` / `OPTIONS` pass anything else to the library's own add-module command.
+- **`FREE_THREADED`**, on either of those, makes a module that runs without the GIL (see below); `-DAPIARY_FREE_THREADED=ON` makes it the default for every module.
 - **`APIARY_STABLE_ABI`** builds nanobind modules against the stable ABI (see below).
 
 Both helpers define `APIARY_BACKEND_PYBIND11` or `APIARY_BACKEND_NANOBIND` on the module they create, which is what `<apiary/Python.hpp>` reads.
@@ -570,6 +571,13 @@ pybind11 3.0 or newer is required, and refused below it the same way: the genera
 `apiary_find_backend()` asks for the `Development.SABIModule` it links against.
 Without that target nanobind quietly builds an ordinary per-version extension, so the helpers refuse the combination on Python 3.12 and newer.
 The generated code compiles under `Py_LIMITED_API`; the examples are built and run that way.
+
+`FREE_THREADED` declares that a module runs without the GIL, so importing it on a free-threaded Python (3.13t, 3.14t) leaves the GIL off; a module that does not declare it still imports there, but turns the GIL back on for the whole process, with a warning.
+The declaration is a promise that the bound C++ code is safe to call from several threads at once, which only its author can make: neither library locks a bound object, so two threads changing one object (an opaque container included) need a lock of their own, as they would in C++.
+The code Apiary generates around the bindings is safe to run without the GIL.
+Under pybind11 the module definition reads it from `APIARY_FREE_THREADED`, which the helpers define on the module, as does `APIARY_EXTENSION_MODULE`; under nanobind it is nanobind's own `FREE_THREADED` build option.
+On a Python with a GIL it changes nothing.
+The examples are built and run this way on 3.14t.
 
 ## Stub generation (`.pyi`)
 

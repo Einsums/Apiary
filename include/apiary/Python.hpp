@@ -18,7 +18,8 @@
 /// - `apiary::python::PythonError`, the exception a call into Python throws when Python raised.
 /// - `apiary::python::import_module()`, which the two spell `import` and `import_`.
 /// - `apiary::python::backend_name`, "pybind11" or "nanobind".
-/// - `APIARY_EXTENSION_MODULE(name, m)`, the module-definition block.
+/// - `APIARY_EXTENSION_MODULE(name, m)`, the module-definition block, free-threaded when the
+///   module is built FREE_THREADED.
 ///
 /// Where the libraries behave differently under the same spelling, write the form that is right
 /// under both. The one most easily missed: converting an attribute to a typed handle with
@@ -78,11 +79,14 @@ inline py::module_ import_module(char const *name) {
 } // namespace apiary::python
 
 // The same definition the register header apiary_aggregate_extension generates gives, so either
-// may come first.
+// may come first. A module built FREE_THREADED (APIARY_FREE_THREADED) runs without the GIL:
+// pybind11 is told so here, nanobind by its own build option.
 #ifndef APIARY_EXTENSION_MODULE
 #    if defined(APIARY_BACKEND_NANOBIND)
 #        define APIARY_EXTENSION_MODULE(name, variable) NB_MODULE(name, variable)
+#    elif defined(APIARY_FREE_THREADED)
+#        define APIARY_EXTENSION_MODULE(name, variable) PYBIND11_MODULE(name, variable, ::pybind11::mod_gil_not_used())
 #    else
-#        define APIARY_EXTENSION_MODULE(name, variable) PYBIND11_MODULE(name, variable)
+#        define APIARY_EXTENSION_MODULE(name, variable) PYBIND11_MODULE(name, variable, ::pybind11::mod_gil_used())
 #    endif
 #endif

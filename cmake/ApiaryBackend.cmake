@@ -17,6 +17,8 @@
 #                        consumer inside its own (Einsums builds Waggle) hands it the same choice.
 #   APIARY_STABLE_ABI    Build nanobind extension modules against Python's stable ABI (abi3): one
 #                        module per platform that loads on every Python from 3.12 on.
+#   APIARY_FREE_THREADED Make every extension module free-threaded (FREE_THREADED below) unless it
+#                        says otherwise.
 #
 # The functions:
 #
@@ -27,12 +29,21 @@
 #       accept, which is how an installed package pins its consumers to the release it was built
 #       with.
 #
-#   apiary_add_extension_module(<name> [BACKEND <lib>] [NOMINSIZE] [OPTIONS <opt>...] <source>...)
+#   apiary_add_extension_module(<name> [BACKEND <lib>] [NOMINSIZE] [FREE_THREADED] [OPTIONS <opt>...]
+#                               <source>...)
 #       A Python extension module from hand-written sources, built with the binding library, and
 #       with APIARY_BACKEND_PYBIND11 or APIARY_BACKEND_NANOBIND defined so <apiary/Python.hpp>
 #       knows which. NOMINSIZE keeps the build type's optimization level (nanobind otherwise
 #       builds for size; pybind11 never does). OPTIONS go to the library's own add-module command
 #       unchanged.
+#
+#       FREE_THREADED declares that the module runs without the GIL, so importing it on a
+#       free-threaded Python (3.13t, 3.14t) does not turn the GIL back on. It is a promise that
+#       the bound C++ code is safe to call from several threads at once, which only the author
+#       can make; the code Apiary generates around it is. On a Python with a GIL it changes
+#       nothing. pybind11 reads it from APIARY_FREE_THREADED, defined here for the module's
+#       sources and read by the module definition Apiary generates (and APIARY_EXTENSION_MODULE);
+#       nanobind gets its own FREE_THREADED option.
 #
 # apiary_aggregate_extension creates its module the same way, so a generated extension and a
 # hand-written one are built alike.
@@ -45,6 +56,7 @@ set(APIARY_BACKEND
 )
 set_property(CACHE APIARY_BACKEND PROPERTY STRINGS pybind11 nanobind)
 option(APIARY_STABLE_ABI "Build nanobind extension modules against Python's stable ABI (abi3, Python 3.12+)" OFF)
+option(APIARY_FREE_THREADED "Build extension modules that run without the GIL on a free-threaded Python" OFF)
 
 # The BACKEND values the helpers accept, so a consumer can ask whether the Apiary it found can
 # target a library before passing it:
@@ -156,9 +168,13 @@ macro(apiary_find_backend)
 endmacro()
 
 # Internal: create extension module <name> from SOURCES with <backend>, as every helper that makes
-# one does. NOMINSIZE and APIARY_STABLE_ABI are translated for the library; OPTIONS pass through.
+# one does. NOMINSIZE, FREE_THREADED and APIARY_STABLE_ABI are translated for the library; OPTIONS
+# pass through.
 function(_apiary_add_module caller name backend)
-    cmake_parse_arguments(PARSE_ARGV 3 _M "NOMINSIZE" "" "OPTIONS;SOURCES")
+    cmake_parse_arguments(PARSE_ARGV 3 _M "NOMINSIZE;FREE_THREADED" "" "OPTIONS;SOURCES")
+    if(APIARY_FREE_THREADED)
+        set(_M_FREE_THREADED TRUE)
+    endif()
     if(APIARY_STABLE_ABI AND backend STREQUAL "pybind11")
         message(FATAL_ERROR "${caller}(${name}): APIARY_STABLE_ABI needs nanobind; pybind11 has no stable-ABI build.")
     endif()
@@ -177,6 +193,9 @@ function(_apiary_add_module caller name backend)
         endif()
         if(APIARY_STABLE_ABI AND NOT "STABLE_ABI" IN_LIST _options)
             list(APPEND _options STABLE_ABI)
+        endif()
+        if(_M_FREE_THREADED AND NOT "FREE_THREADED" IN_LIST _options)
+            list(APPEND _options FREE_THREADED)
         endif()
         # nanobind drops STABLE_ABI without a word when Python::SABIModule is missing, and builds an
         # ordinary per-version extension instead. Below 3.12 dropping it is nanobind's documented
@@ -203,6 +222,10 @@ function(_apiary_add_module caller name backend)
         target_compile_definitions(${name} PRIVATE APIARY_BACKEND_PYBIND11)
     endif()
 
+    if(_M_FREE_THREADED)
+        target_compile_definitions(${name} PRIVATE APIARY_FREE_THREADED)
+    endif()
+
     # <apiary/Python.hpp> sits beside the annotation header.
     if(TARGET apiary::annotations)
         target_link_libraries(${name} PRIVATE apiary::annotations)
@@ -210,17 +233,20 @@ function(_apiary_add_module caller name backend)
 endfunction()
 
 function(apiary_add_extension_module name)
-    cmake_parse_arguments(PARSE_ARGV 1 _E "NOMINSIZE" "BACKEND" "OPTIONS")
+    cmake_parse_arguments(PARSE_ARGV 1 _E "NOMINSIZE;FREE_THREADED" "BACKEND" "OPTIONS")
     if(NOT _E_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "apiary_add_extension_module(${name}): no sources")
     endif()
     _apiary_resolve_backend(apiary_add_extension_module "${_E_BACKEND}" _backend)
-    set(_nominsize "")
+    set(_flags "")
     if(_E_NOMINSIZE)
-        set(_nominsize NOMINSIZE)
+        list(APPEND _flags NOMINSIZE)
+    endif()
+    if(_E_FREE_THREADED)
+        list(APPEND _flags FREE_THREADED)
     endif()
     _apiary_add_module(
-        apiary_add_extension_module ${name} ${_backend} ${_nominsize}
+        apiary_add_extension_module ${name} ${_backend} ${_flags}
         OPTIONS ${_E_OPTIONS}
         SOURCES ${_E_UNPARSED_ARGUMENTS}
     )

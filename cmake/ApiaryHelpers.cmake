@@ -743,6 +743,8 @@ endfunction()
 #       BACKEND pybind11|nanobind    # default APIARY_BACKEND; must match apiary_add_bindings
 #       NOMINSIZE                    # keep the build type's optimization level (nanobind
 #                                    # otherwise builds for size)
+#       FREE_THREADED                # runs without the GIL on a free-threaded Python (see
+#                                    # apiary_add_extension_module); default APIARY_FREE_THREADED
 #       ADD_MODULE_OPTIONS <opt...>  # forwarded to pybind11_add_module / nanobind_add_module
 #       BINDINGS <generated tu...>   # per-module binding TUs (from apiary_add_bindings)
 #       MODULES <name...>            # modules to register
@@ -786,7 +788,7 @@ endfunction()
 # optional groups are given — wires the stub-aggregation (ALL) and docs-render
 # (on-demand) targets using Apiary's bundled scripts (APIARY_SCRIPTS_DIR).
 function(apiary_aggregate_extension)
-    cmake_parse_arguments(_A "NOMINSIZE"
+    cmake_parse_arguments(_A "NOMINSIZE;FREE_THREADED"
         "NAME;MAIN;BACKEND;REGISTER_PREFIX;MODULES_HEADER;MODULES_INCLUDE_DIR;STUBS_TARGET;FRAG_DIR;PKG_DIR;PY_HELPERS_DIR;STUB_OVERLAY;STUB_OVERLAY_CLASS_REGEX;DOCS_TARGET;DOCS_OUTDIR;DOCS_CONTENT_DIR"
         "MODULES;BINDINGS;STUBS;PY_HELPER_DEPENDS;DOCS_JSON;PY_DOCS_JSON;ADD_MODULE_OPTIONS" ${ARGN})
 
@@ -821,6 +823,18 @@ function(apiary_aggregate_extension)
         set(_module_type "::pybind11::module_")
         set(_module_macro "PYBIND11_MODULE")
     endif()
+    # pybind11 takes the GIL choice as a module option, read from the APIARY_FREE_THREADED the
+    # module is built with (as <apiary/Python.hpp> reads it); nanobind from its build option.
+    if(_A_BACKEND STREQUAL "nanobind")
+        set(_module_definition "#define APIARY_EXTENSION_MODULE(name, variable) NB_MODULE(name, variable)\n")
+    else()
+        string(CONCAT _module_definition
+            "#if defined(APIARY_FREE_THREADED)\n"
+            "#define APIARY_EXTENSION_MODULE(name, variable) PYBIND11_MODULE(name, variable, ::pybind11::mod_gil_not_used())\n"
+            "#else\n"
+            "#define APIARY_EXTENSION_MODULE(name, variable) PYBIND11_MODULE(name, variable, ::pybind11::mod_gil_used())\n"
+            "#endif\n")
+    endif()
 
     # 1. The per-module register declarations + inline <prefix>all() aggregator
     #    the MAIN includes. The only piece that varies with the module set.
@@ -845,7 +859,7 @@ function(apiary_aggregate_extension)
         "// The binding library's module-definition macro, so the extension's main\n"
         "// source can be written once for either backend.\n"
         "#ifndef APIARY_EXTENSION_MODULE\n"
-        "#define APIARY_EXTENSION_MODULE(name, variable) ${_module_macro}(name, variable)\n"
+        "${_module_definition}"
         "#endif\n"
         "\n"
         "${_protos}"
@@ -858,12 +872,15 @@ function(apiary_aggregate_extension)
 
     # 2. The extension target. Consumer configures OUTPUT_NAME / output dir /
     #    linkage / packaging after this call.
-    set(_nominsize "")
+    set(_flags "")
     if(_A_NOMINSIZE)
-        set(_nominsize NOMINSIZE)
+        list(APPEND _flags NOMINSIZE)
+    endif()
+    if(_A_FREE_THREADED)
+        list(APPEND _flags FREE_THREADED)
     endif()
     _apiary_add_module(
-        apiary_aggregate_extension ${_A_NAME} ${_A_BACKEND} ${_nominsize}
+        apiary_aggregate_extension ${_A_NAME} ${_A_BACKEND} ${_flags}
         OPTIONS ${_A_ADD_MODULE_OPTIONS}
         SOURCES "${_A_MAIN}" ${_A_BINDINGS}
     )
