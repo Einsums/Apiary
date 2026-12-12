@@ -2776,11 +2776,27 @@ void collect_nested_enums(BoundClass const &cls, std::vector<BoundEnum const *> 
 // produce ``py::class_<>`` blocks for them after the parent. Without
 // this, methods returning a nested type fail to bind ("unregistered
 // type") at import time.
+//
+// Each comes with the scope it registers in: its parent's type object, so
+// Python sees ``Parent.Inner`` as C++ scopes it, where the parent is bound
+// as one class. A class template's nested class has no single parent
+// object, and a hidden, external or exception parent has none here, so
+// those register in the module (or submodule) like any other class.
+struct NestedClass {
+    BoundClass const *cls;
+    std::string       scope;
+};
+
 // NOLINTNEXTLINE(misc-no-recursion)
-void collect_nested_classes(BoundClass const &cls, std::vector<BoundClass const *> &out) {
+void collect_nested_classes(BoundClass const &cls, Backend const &b, std::vector<NestedClass> &out) {
+    bool const scoped = scopes_nested_enums(cls) && !cls.is_template;
     for (auto const &n : cls.nested_classes) {
-        out.push_back(&n);
-        collect_nested_classes(n, out);
+        std::string scope = submodule_var_name(submodule_path_for(n));
+        if (scoped) {
+            scope = b.is_nanobind() ? "nb::type<" + cls.qualified_name + ">()" : "py::type::of<" + cls.qualified_name + ">()";
+        }
+        out.push_back({&n, std::move(scope)});
+        collect_nested_classes(n, b, out);
     }
 }
 
@@ -3086,13 +3102,13 @@ std::string emit(Module const &module_, EmitOptions const &opts) {
     // Includes nested classes since they're emitted as top-level
     // py::class_<> too.
     std::unordered_set<std::string> bound_class_names;
-    std::vector<BoundClass const *> all_nested_classes;
+    std::vector<NestedClass>        all_nested_classes;
     for (auto const &c : module_.classes) {
         bound_class_names.insert(c.qualified_name);
-        collect_nested_classes(c, all_nested_classes);
+        collect_nested_classes(c, b, all_nested_classes);
     }
-    for (BoundClass const *n : all_nested_classes) {
-        bound_class_names.insert(n->qualified_name);
+    for (NestedClass const &n : all_nested_classes) {
+        bound_class_names.insert(n.cls->qualified_name);
     }
 
     // Collect every submodule path referenced by any annotated entity
@@ -3105,8 +3121,8 @@ std::string emit(Module const &module_, EmitOptions const &opts) {
     for (auto const &c : module_.classes) {
         add_path(submodule_path_for(c));
     }
-    for (BoundClass const *n : all_nested_classes) {
-        add_path(submodule_path_for(*n));
+    for (NestedClass const &n : all_nested_classes) {
+        add_path(submodule_path_for(*n.cls));
     }
     for (auto const &e : module_.enums) {
         add_path(submodule_path_for(e));
@@ -3138,13 +3154,11 @@ std::string emit(Module const &module_, EmitOptions const &opts) {
         emit_class(os, c, bound_class_names, b, submodule_var_name(submodule_path_for(c)));
     }
 
-    // Nested classes after their parents — pybind11 needs every type
-    // referenced by a method signature to already be registered. They
-    // inherit their parent's submodule placement unless they have their
-    // own @module directive (the visitor records them with the parent's
-    // qualified name as a prefix; their own directives apply directly).
-    for (BoundClass const *n : all_nested_classes) {
-        emit_class(os, *n, bound_class_names, b, submodule_var_name(submodule_path_for(*n)));
+    // Nested classes after their parents: pybind11 needs every type
+    // referenced by a method signature to already be registered, and a
+    // nested class registers in its parent's scope.
+    for (NestedClass const &n : all_nested_classes) {
+        emit_class(os, *n.cls, bound_class_names, b, n.scope);
     }
 
     std::set<std::string> const shared_names = shared_python_names(module_);
@@ -3223,12 +3237,12 @@ void push_unit(std::string text, std::string const &submodule_path, std::vector<
 // template instantiation as its own unit so a single heavily-instantiated
 // class can still be split across shards.
 void collect_class_units(BoundClass const &cls, std::unordered_set<std::string> const &bound_class_names, Backend const &b,
-                         std::vector<BodyUnit> &out) {
+                         std::vector<BodyUnit> &out, std::string const &scope = {}) {
     if (is_hidden(cls) || cls.is_external) {
         return;
     }
     std::string const path    = submodule_path_for(cls);
-    std::string const mod_var = submodule_var_name(path);
+    std::string const mod_var = scope.empty() ? submodule_var_name(path) : scope;
 
     if (DirectiveView(cls.directives).has("exception")) {
         std::string buf;
@@ -3281,13 +3295,13 @@ std::vector<BodyUnit> collect_body_units(Module const &module_, Backend const &b
     std::vector<BodyUnit> units;
 
     std::unordered_set<std::string> bound_class_names;
-    std::vector<BoundClass const *> all_nested_classes;
+    std::vector<NestedClass>        all_nested_classes;
     for (auto const &c : module_.classes) {
         bound_class_names.insert(c.qualified_name);
-        collect_nested_classes(c, all_nested_classes);
+        collect_nested_classes(c, b, all_nested_classes);
     }
-    for (BoundClass const *n : all_nested_classes) {
-        bound_class_names.insert(n->qualified_name);
+    for (NestedClass const &n : all_nested_classes) {
+        bound_class_names.insert(n.cls->qualified_name);
     }
 
     auto add_enum_unit = [&](BoundEnum const &e) {
@@ -3316,8 +3330,8 @@ std::vector<BodyUnit> collect_body_units(Module const &module_, Backend const &b
     for (auto const &c : module_.classes) {
         collect_class_units(c, bound_class_names, b, units);
     }
-    for (BoundClass const *n : all_nested_classes) {
-        collect_class_units(*n, bound_class_names, b, units);
+    for (NestedClass const &n : all_nested_classes) {
+        collect_class_units(*n.cls, bound_class_names, b, units, n.scope);
     }
 
     std::set<std::string> const shared_names = shared_python_names(module_);

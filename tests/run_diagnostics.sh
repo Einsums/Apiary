@@ -169,8 +169,9 @@ struct APIARY_EXPOSE APIARY_BUFFER_PROTOCOL APIARY_BUFFER_FROM(einsums::fixture:
 HPP
 
 # Entities that would bind under one Python name in one scope: classes of one
-# name in two namespaces, the nested classes of two classes, and a function
-# named like a class. Overloads and one name in two submodules are fine.
+# name in two namespaces, and a function named like a class. Overloads, one
+# name in two submodules, and the nested classes of two classes (each in its
+# own class's scope) are fine.
 cat > "${WORK}/collisions.hpp" <<'HPP'
 #include <apiary/Annotations.hpp>
 namespace wx::opt {

@@ -55,11 +55,14 @@ _DEF = re.compile(r'(\w+)\.def(?:_static)?\( ?"([^"]+)"')
 # assigned to the module attribute, `m.attr("name") = py::cpp_function(...)`.
 _ATTR_DEF = re.compile(r'(\w+)\.attr\("([^"]+)"\) = py::cpp_function\(')
 # Template arguments nest (`py::class_<Tensor<double, std::allocator<double>>>`),
-# so match lazily up to the `>(` that opens the registration call.
-_CLASS = re.compile(r'py::class_<.*?>\( ?(\w+), "([^"]+)"')
-_ENUM = re.compile(r'py::enum_<.*?>\( ?(\w+), "([^"]+)"')
+# so match lazily up to the `>(` that opens the registration call - but never
+# past a `;` or a `"`. On the flattened text an unbounded lazy match runs on to
+# the NEXT registration when this one's scope is not a plain variable (a nested
+# class's `py::type::of<Parent>()`), and reports that one under this one's start.
+_CLASS = re.compile(r'py::class_<[^;"]*?>\( ?(\w+), "([^"]+)"')
+_ENUM = re.compile(r'py::enum_<[^;"]*?>\( ?(\w+), "([^"]+)"')
 # An APIARY_EXCEPTION class registers as an exception type, not a py::class_.
-_EXCEPTION = re.compile(r'py::register_exception<.*?>\( ?(\w+), "([^"]+)"')
+_EXCEPTION = re.compile(r'py::register_exception<[^;"]*?>\( ?(\w+), "([^"]+)"')
 _SUBMODULE = re.compile(r'auto (\w+) = (\w+)\.def_submodule\("([^"]+)"\)')
 
 
@@ -146,6 +149,9 @@ PYBIND11_MODULE(m, m) {
     py::enum_<ns::Solver::Mode>(cls, "Mode").value("Fast", ns::Solver::Mode::Fast);
     cls.def("run", static_cast<void (ns::Solver::*)()>(&ns::Solver::run));
   }
+  py::class_<ns::Solver::Report>(py::type::of<ns::Solver>(), "Report")
+      .def(py::init<>());
+  py::class_<ns::Plain>(m, "Plain").def(py::init<>());
   py::register_exception<ns::ShapeError>(_sub_core, "ShapeError");
 
   py::class_<ns::Tensor<double, std::allocator<double>>>(
@@ -175,6 +181,8 @@ _PARSER_EXPECTED = {
     ":Layout",                 # enum at the top level
     ":Solver",                 # class created into a variable for its nested enum
     # and NOT "Mode" or "run": both are registered on the class object
+    ":Plain",                  # after a nested class, whose scope is not a variable
+    # and NOT "Report": a nested class registers in its parent's scope
     "core:ShapeError",         # exception type in a submodule
     "core:Tensor_double",      # class in a submodule, nested template args
     ":plain",                  # ordinary module-level def

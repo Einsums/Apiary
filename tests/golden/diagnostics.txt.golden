@@ -36,10 +36,9 @@ apiary: 0 diagnostic error(s), 2 warning(s)
 
 ### one Python name bound twice in one scope
 collisions.hpp:6:22: error: apiary: class 'wx::solve::Options' binds as 'Options' in the module, where class 'wx::opt::Options' (collisions.hpp:3) already does; the module would not import. Give one of them an APIARY_RENAME. [duplicate-python-name]
-collisions.hpp:13:26: error: apiary: nested class 'wx::Other::Item' binds as 'Item' in the module, where nested class 'wx::Outer::Item' (collisions.hpp:10) already does; the module would not import. Give one of them an APIARY_RENAME. [duplicate-python-name]
 collisions.hpp:15:19: error: apiary: function 'wx::Options' binds as 'Options' in the module, where class 'wx::opt::Options' (collisions.hpp:3) already does; the module would not import. Give one of them an APIARY_RENAME. [duplicate-python-name]
-apiary: 3 diagnostic error(s), 0 warning(s)
-apiary: 3 error(s); refusing to write the generated file.
+apiary: 2 diagnostic error(s), 0 warning(s)
+apiary: 2 error(s); refusing to write the generated file.
 
 ### undocumented public entities (docs mode)
 undocumented_refs.hpp:3:7: undocumented CXXRecord 'vendor::Sink'

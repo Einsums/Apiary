@@ -427,31 +427,37 @@ class ScopeNames {
     std::set<std::string>             _reported_functions;
 };
 
+// Record a class bound at module scope, and whatever of its nested entities
+// land there too. A class the binding holds as a class object (not hidden,
+// external or an exception) keeps its nested enums in its own scope, and its
+// nested classes as well unless it is a class template, which has no single
+// object for them; the rest bind in the module.
 // NOLINTNEXTLINE(misc-no-recursion)
 void add_class(BoundClass const &cls, ScopeNames &names, bool nested) {
-    if (hidden(cls) || cls.is_external) {
+    if (cls.is_external) {
         return;
     }
-    char const *kind = is_exception(cls) ? "exception" : (nested ? "nested class" : "class");
-    if (cls.is_template) {
+    bool const  bound = !hidden(cls);
+    bool const  holds = bound && !is_exception(cls);
+    char const *kind  = is_exception(cls) ? "exception" : (nested ? "nested class" : "class");
+    if (bound && cls.is_template) {
         for (BoundInstantiation const &inst : cls.instantiations) {
             names.add(cls, kind, inst.py_name);
         }
-    } else {
+    } else if (bound) {
         names.add(cls, kind, effective_python_name(cls));
     }
-    // A bound class scopes its nested enums; only an exception's (whose class
-    // object the binding never holds) land in the module.
-    if (is_exception(cls)) {
+    if (!holds) {
         for (BoundEnum const &e : cls.nested_enums) {
             if (!hidden(e)) {
                 names.add(e, "nested enum", effective_python_name(e));
             }
         }
     }
-    // Nested classes bind at module scope.
-    for (BoundClass const &n : cls.nested_classes) {
-        add_class(n, names, true);
+    if (!holds || cls.is_template) {
+        for (BoundClass const &n : cls.nested_classes) {
+            add_class(n, names, true);
+        }
     }
 }
 

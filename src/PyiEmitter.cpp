@@ -149,9 +149,20 @@ bool scopes_nested_enums(BoundClass const &cls) {
     return !is_hidden(cls) && !cls.is_external && !has_directive(cls.directives, "exception");
 }
 
+// Whether a class's nested classes live in the class's scope. Matches
+// Emitter.cpp: as for nested enums, and not for a class template, which has
+// no single class object to hold them; theirs are at module scope.
+bool scopes_nested_classes(BoundClass const &cls) {
+    return scopes_nested_enums(cls) && !cls.is_template;
+}
+
 // NOLINTNEXTLINE(misc-no-recursion)
 void collect_class_names(BoundClass const &cls, NameMap &out, std::string const &parent_py = {}) {
     if (is_hidden(cls)) {
+        // Not bound, but a nested class it exposes is, at module scope.
+        for (auto const &n : cls.nested_classes) {
+            collect_class_names(n, out);
+        }
         return;
     }
     std::string py_class;
@@ -199,7 +210,7 @@ void collect_class_names(BoundClass const &cls, NameMap &out, std::string const 
         }
     }
     for (auto const &n : cls.nested_classes) {
-        collect_class_names(n, out, py_class);
+        collect_class_names(n, out, scopes_nested_classes(cls) ? py_class : std::string{});
     }
 }
 
@@ -1750,9 +1761,9 @@ void emit_class_body(std::ostringstream &os, BoundClass const &cls, ClassEmissio
         }
     }
 
-    // Nested classes
+    // Nested classes, in the class's scope as the binding registers them.
     for (auto const &n : cls.nested_classes) {
-        if (is_hidden(n)) {
+        if (is_hidden(n) || !scopes_nested_classes(cls)) {
             continue;
         }
         std::ostringstream nested;
@@ -1925,6 +1936,24 @@ std::string emit_pyi(Module const &module_, PyiOptions const &opts) {
         collect_nested(c);
     }
 
+    // Likewise the nested classes the binding registers at module scope: those
+    // of a class that does not hold them (a hidden, exception or template one).
+    std::vector<BoundClass const *>               module_nested_classes;
+    std::function<void(BoundClass const &)> const collect_module_nested = [&](BoundClass const &c) {
+        if (c.is_external) {
+            return;
+        }
+        for (auto const &n : c.nested_classes) {
+            if (!scopes_nested_classes(c)) {
+                module_nested_classes.push_back(&n);
+            }
+            collect_module_nested(n);
+        }
+    };
+    for (auto const &c : module_.classes) {
+        collect_module_nested(c);
+    }
+
     // Group entities by submodule path so the aggregator can route
     // each block to the right per-submodule .pyi file. The sentinel
     // ``# %%submodule: <name>`` marks the start of a block; an empty
@@ -1949,6 +1978,9 @@ std::string emit_pyi(Module const &module_, PyiOptions const &opts) {
     for (auto const &c : module_.classes) {
         note(submodule_of(c));
     }
+    for (BoundClass const *c : module_nested_classes) {
+        note(submodule_of(*c));
+    }
     for (auto const &f : module_.functions) {
         note(submodule_of(f));
     }
@@ -1970,6 +2002,11 @@ std::string emit_pyi(Module const &module_, PyiOptions const &opts) {
         for (auto const &c : module_.classes) {
             if (submodule_of(c) == sm) {
                 emit_class(block, c, names);
+            }
+        }
+        for (BoundClass const *c : module_nested_classes) {
+            if (submodule_of(*c) == sm) {
+                emit_class(block, *c, names);
             }
         }
         std::vector<RenderedFunction> functions;

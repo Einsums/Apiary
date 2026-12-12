@@ -70,6 +70,7 @@ readonly CASES=(
     "fixture_static_members|static_members.hpp|static_members.cpp.golden"
     "fixture_braced_defaults|braced_defaults.hpp|braced_defaults.cpp.golden"
     "fixture_nested_enums|nested_enums.hpp|nested_enums.cpp.golden"
+    "fixture_nested_classes|nested_classes.hpp|nested_classes.cpp.golden"
 )
 
 # Run apiary over one fixture, writing the generated TU to $1.
