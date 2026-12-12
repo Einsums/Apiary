@@ -191,7 +191,25 @@ void dump_class(llvm::raw_string_ostream &os, BoundClass const &c, int depth) {
     }
 }
 
+// NOLINTNEXTLINE(misc-no-recursion)
+void count_class(BoundClass const &cls, EntityCounts &out) {
+    ++out.classes;
+    out.enums += cls.nested_enums.size();
+    for (auto const &n : cls.nested_classes) {
+        count_class(n, out);
+    }
+}
+
 } // namespace
+
+EntityCounts count_entities(Module const &module_) {
+    EntityCounts out;
+    out.enums = module_.enums.size();
+    for (auto const &c : module_.classes) {
+        count_class(c, out);
+    }
+    return out;
+}
 
 std::string dump(Module const &module_) {
     std::string              buffer;

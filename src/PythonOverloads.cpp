@@ -5,15 +5,16 @@
 
 #include "PythonOverloads.hpp"
 
-#include "Diagnostics.hpp"
-
 #include <algorithm>
 #include <cctype>
-#include <string_view>
 #include <cstddef>
 #include <map>
+#include <set>
 #include <string>
+#include <string_view>
 #include <vector>
+
+#include "Diagnostics.hpp"
 
 namespace apiary {
 
@@ -372,6 +373,106 @@ void filter_class(BoundClass &cls) {
 }
 
 } // namespace
+
+namespace {
+
+bool hidden(BoundEntityCommon const &e) {
+    return std::any_of(e.directives.begin(), e.directives.end(), [](Directive const &d) { return d.name == "hide"; });
+}
+
+bool is_exception(BoundClass const &cls) {
+    return std::any_of(cls.directives.begin(), cls.directives.end(), [](Directive const &d) { return d.name == "exception"; });
+}
+
+// One thing bound at module scope: what it is, its C++ name, and where.
+struct ScopeEntry {
+    char const           *kind;
+    std::string           qualified_name;
+    SourceLocation const *location;
+};
+
+class ScopeNames {
+  public:
+    // Record a class, exception or enum, and report it when the name is taken.
+    void add(BoundEntityCommon const &e, char const *kind, std::string const &py_name) {
+        std::string const key     = e.submodule.value_or(std::string{}) + ":" + py_name;
+        auto const [it, inserted] = _types.try_emplace(key, ScopeEntry{kind, e.qualified_name, &e.location});
+        if (!inserted) {
+            report(it->second, e, kind, py_name);
+        }
+    }
+
+    // A function takes the name only from a type; functions overload each other.
+    void add_function(BoundFunction const &f) {
+        std::string const key = f.submodule.value_or(std::string{}) + ":" + effective_python_name(f);
+        if (auto const it = _types.find(key); it != _types.end() && _reported_functions.insert(key + f.qualified_name).second) {
+            report(it->second, f, "function", effective_python_name(f));
+        }
+    }
+
+  private:
+    static void report(ScopeEntry const &first, BoundEntityCommon const &second, char const *kind, std::string const &py_name) {
+        std::string const scope = second.submodule ? "submodule '" + *second.submodule + "'" : std::string{"the module"};
+        // The file's name, not its path: the diagnostic's own location already
+        // gives the directory, and both declarations are usually in one tree.
+        std::string const &path = first.location->file;
+        std::string const  file = path.substr(path.find_last_of("/\\") == std::string::npos ? 0 : path.find_last_of("/\\") + 1);
+        diag::report("duplicate-python-name", second.location,
+                     std::string{kind} + " '" + second.qualified_name + "' binds as '" + py_name + "' in " + scope + ", where " +
+                         first.kind + " '" + first.qualified_name + "' (" + file + ":" + std::to_string(first.location->line) +
+                         ") already does; the module would not import. Give one of them an APIARY_RENAME.");
+    }
+
+    std::map<std::string, ScopeEntry> _types;
+    std::set<std::string>             _reported_functions;
+};
+
+// NOLINTNEXTLINE(misc-no-recursion)
+void add_class(BoundClass const &cls, ScopeNames &names, bool nested) {
+    if (hidden(cls) || cls.is_external) {
+        return;
+    }
+    char const *kind = is_exception(cls) ? "exception" : (nested ? "nested class" : "class");
+    if (cls.is_template) {
+        for (BoundInstantiation const &inst : cls.instantiations) {
+            names.add(cls, kind, inst.py_name);
+        }
+    } else {
+        names.add(cls, kind, effective_python_name(cls));
+    }
+    // A bound class scopes its nested enums; only an exception's (whose class
+    // object the binding never holds) land in the module.
+    if (is_exception(cls)) {
+        for (BoundEnum const &e : cls.nested_enums) {
+            if (!hidden(e)) {
+                names.add(e, "nested enum", effective_python_name(e));
+            }
+        }
+    }
+    // Nested classes bind at module scope.
+    for (BoundClass const &n : cls.nested_classes) {
+        add_class(n, names, true);
+    }
+}
+
+} // namespace
+
+void report_name_collisions(Module const &module_) {
+    ScopeNames names;
+    for (BoundEnum const &e : module_.enums) {
+        if (!hidden(e)) {
+            names.add(e, "enum", effective_python_name(e));
+        }
+    }
+    for (BoundClass const &cls : module_.classes) {
+        add_class(cls, names, false);
+    }
+    for (BoundFunction const &f : module_.functions) {
+        if (!hidden(f)) {
+            names.add_function(f);
+        }
+    }
+}
 
 void drop_unbindable_names(Module &module_) {
     drop_if(module_.functions, "function");

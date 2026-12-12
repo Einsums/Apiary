@@ -141,6 +141,14 @@ struct NameMap {
     }
 };
 
+// Whether a class's nested enums live in the class's scope (``Parent.Inner``).
+// Matches Emitter.cpp: true for a class the binding binds as a class, whose
+// object the enums are registered on; the nested enums of a hidden, external
+// or exception class are registered at module scope.
+bool scopes_nested_enums(BoundClass const &cls) {
+    return !is_hidden(cls) && !cls.is_external && !has_directive(cls.directives, "exception");
+}
+
 // NOLINTNEXTLINE(misc-no-recursion)
 void collect_class_names(BoundClass const &cls, NameMap &out, std::string const &parent_py = {}) {
     if (is_hidden(cls)) {
@@ -164,16 +172,31 @@ void collect_class_names(BoundClass const &cls, NameMap &out, std::string const 
         py_class = parent_py.empty() ? py_name_for(cls) : (parent_py + "." + py_name_for(cls));
         out.add(cls.qualified_name, py_class);
     }
-    // Nested enums are lifted to module-level pybind registrations by
-    // Emitter.cpp (``py::enum_<Parent::Inner>(_sub_x, "Inner")``), so at
-    // runtime they're reachable as ``submodule.Inner`` — NOT
-    // ``Parent.Inner``. Register them in the name map without the parent
-    // prefix so type annotations resolve correctly.
+    // A nested enum is registered in its class's scope, so Python reaches it
+    // as ``Parent.Inner``; a class template's, once per instantiation, as
+    // ``Parent_float.Inner``. Where the class is not bound as one, it is at
+    // module scope under its own name.
     for (auto const &e : cls.nested_enums) {
         if (is_hidden(e)) {
             continue;
         }
-        out.add(e.qualified_name, py_name_for(e));
+        if (!scopes_nested_enums(cls)) {
+            out.add(e.qualified_name, py_name_for(e));
+            continue;
+        }
+        if (!cls.is_template) {
+            out.add(e.qualified_name, py_class + "." + py_name_for(e));
+            continue;
+        }
+        std::string const prefix = cls.qualified_name + "::";
+        if (e.qualified_name.rfind(prefix, 0) != 0) {
+            continue;
+        }
+        std::string const member = e.qualified_name.substr(cls.qualified_name.size());
+        for (auto const &inst : cls.instantiations) {
+            std::string const owner = parent_py.empty() ? inst.py_name : (parent_py + "." + inst.py_name);
+            out.add(cls.qualified_name + "<" + inst.type_args + ">" + member, owner + "." + py_name_for(e));
+        }
     }
     for (auto const &n : cls.nested_classes) {
         collect_class_names(n, out, py_class);
@@ -1125,6 +1148,24 @@ struct ClassEmission {
     // resolve member signatures. Empty for non-template classes.
     std::vector<std::string> tparam_names;
     std::vector<std::string> tparam_values;
+    // For templated classes, the template's own scope as a member type spells
+    // it ("ns::Grid::", the injected class name, without arguments) and as
+    // this instantiation's ("ns::Grid<float>::"). Empty for non-template
+    // classes.
+    std::string template_scope;
+    std::string concrete_scope;
+
+    // A member type of the template, such as a nested enum, named for this
+    // instantiation, so the name map can find it.
+    [[nodiscard]] std::string concrete(std::string s) const {
+        if (template_scope.empty()) {
+            return s;
+        }
+        for (std::size_t at = s.find(template_scope); at != std::string::npos; at = s.find(template_scope, at + concrete_scope.size())) {
+            s.replace(at, template_scope.size(), concrete_scope);
+        }
+        return s;
+    }
 };
 
 // Trim leading/trailing whitespace.
@@ -1306,7 +1347,7 @@ void emit_method_signature(std::ostringstream &os, BoundMethod const &m, NameMap
     all_values.insert(all_values.end(), extra_values.begin(), extra_values.end());
 
     auto resolve_for_method = [&](std::string const &as_written, std::string const &canonical) {
-        return resolve_substituted_type(as_written, canonical, all_names, all_values, names);
+        return resolve_substituted_type(ce.concrete(as_written), ce.concrete(canonical), all_names, all_values, names);
     };
 
     auto subst = [&](std::string s) { return substitute_python_template_params(std::move(s), all_names, all_values, names); };
@@ -1410,18 +1451,29 @@ bool method_in_property(BoundMethod const &m) {
 }
 
 void emit_class(std::ostringstream &os, BoundClass const &cls, NameMap const &names);
+void emit_enum(std::ostringstream &os, BoundEnum const &e, std::string const &indent = {});
 
 // NOLINTNEXTLINE(misc-no-recursion)
 void emit_class_body(std::ostringstream &os, BoundClass const &cls, ClassEmission const &ce, NameMap const &names) {
     bool wrote_anything = false;
+
+    // Nested enums, in the class's scope as the binding registers them.
+    if (scopes_nested_enums(cls)) {
+        for (auto const &e : cls.nested_enums) {
+            if (!is_hidden(e)) {
+                emit_enum(os, e, "    ");
+                wrote_anything = true;
+            }
+        }
+    }
 
     // Fields
     for (auto const &f : cls.fields) {
         if (is_hidden(f)) {
             continue;
         }
-        std::string const py_type = substitute_python_template_params(resolve(f.py_type.empty() ? std::string{"Any"} : f.py_type, names),
-                                                                      ce.tparam_names, ce.tparam_values, names);
+        std::string const py_type = substitute_python_template_params(
+            resolve(f.py_type.empty() ? std::string{"Any"} : ce.concrete(f.py_type), names), ce.tparam_names, ce.tparam_values, names);
         if (f.is_static) {
             os << "    " << py_name_for(f) << ": ClassVar[" << py_type << "]\n";
         } else {
@@ -1432,8 +1484,8 @@ void emit_class_body(std::ostringstream &os, BoundClass const &cls, ClassEmissio
 
     // Properties
     for (auto const &p : cls.properties) {
-        std::string const py_type = substitute_python_template_params(resolve(p.py_type.empty() ? std::string{"Any"} : p.py_type, names),
-                                                                      ce.tparam_names, ce.tparam_values, names);
+        std::string const py_type = substitute_python_template_params(
+            resolve(p.py_type.empty() ? std::string{"Any"} : ce.concrete(p.py_type), names), ce.tparam_names, ce.tparam_values, names);
         os << "    @property\n";
         if (p.doc.empty()) {
             os << "    def " << p.py_name << "(self) -> " << py_type << ": ...\n";
@@ -1698,11 +1750,6 @@ void emit_class_body(std::ostringstream &os, BoundClass const &cls, ClassEmissio
         }
     }
 
-    // Nested enums are emitted at module scope (matching Emitter.cpp's
-    // pybind registration) — see the top-level emission loop. Skipping
-    // them here so the parent class body doesn't shadow them with a
-    // wrong-scope copy.
-
     // Nested classes
     for (auto const &n : cls.nested_classes) {
         if (is_hidden(n)) {
@@ -1812,9 +1859,11 @@ void emit_class(std::ostringstream &os, BoundClass const &cls, NameMap const &na
     // shared across instantiations (no per-instantiation doc tracked).
     for (auto const &inst : cls.instantiations) {
         ClassEmission ce;
-        ce.py_name       = inst.py_name;
-        ce.tparam_names  = cls.template_param_names;
-        ce.tparam_values = split_targs(inst.type_args);
+        ce.py_name        = inst.py_name;
+        ce.tparam_names   = cls.template_param_names;
+        ce.tparam_values  = split_targs(inst.type_args);
+        ce.template_scope = cls.qualified_name + "::";
+        ce.concrete_scope = cls.qualified_name + "<" + inst.type_args + ">::";
         os << "class " << ce.py_name << bases_clause(ce) << ":\n";
         emit_docstring(os, cls.doc, "    ");
         emit_class_body(os, cls, ce, names);
@@ -1824,13 +1873,13 @@ void emit_class(std::ostringstream &os, BoundClass const &cls, NameMap const &na
 
 // ── Top-level enum emission ─────────────────────────────────────────────
 
-void emit_enum(std::ostringstream &os, BoundEnum const &e) {
+void emit_enum(std::ostringstream &os, BoundEnum const &e, std::string const &indent) {
     if (is_hidden(e)) {
         return;
     }
-    os << "class " << py_name_for(e) << "(enum.IntEnum):\n";
+    os << indent << "class " << py_name_for(e) << "(enum.IntEnum):\n";
     for (auto const &v : e.enumerators) {
-        os << "    " << v.name << " = " << v.value << "\n";
+        os << indent << "    " << v.name << " = " << v.value << "\n";
     }
     os << "\n";
 }
@@ -1856,15 +1905,16 @@ std::string emit_pyi(Module const &module_, PyiOptions const &opts) {
 
     NameMap const names = build_name_map(module_);
 
-    // Collect every nested enum (recursively, through nested classes) so
-    // we can emit them at module scope alongside top-level enums —
-    // mirroring Emitter.cpp's ``py::enum_<Parent::Inner>(_sub_x, "Inner")``
-    // placement. The parent class's body skips them.
+    // Collect the nested enums the binding registers at module scope: those
+    // of classes it does not bind as a class (recursively, through nested
+    // classes). Every other nested enum is written in its class's body.
     std::vector<BoundEnum const *>                nested_enums;
     std::function<void(BoundClass const &)> const collect_nested = [&](BoundClass const &c) {
-        for (auto const &e : c.nested_enums) {
-            if (!is_hidden(e)) {
-                nested_enums.push_back(&e);
+        if (!scopes_nested_enums(c)) {
+            for (auto const &e : c.nested_enums) {
+                if (!is_hidden(e)) {
+                    nested_enums.push_back(&e);
+                }
             }
         }
         for (auto const &n : c.nested_classes) {

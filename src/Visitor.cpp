@@ -1587,11 +1587,27 @@ bool Visitor::VisitEnumDecl(clang::EnumDecl *decl) {
     e.is_scoped          = decl->isScoped();
     e.underlying_type    = translate_type(decl->getIntegerType(), _context);
     e.underlying_py_type = translate_python_type(decl->getIntegerType(), _context);
+    // In a class template the enumerators are not given values (each reads
+    // 0) until the template is instantiated. Work them out as the language
+    // does: an initializer's value where it does not depend on a template
+    // parameter, else one more than the enumerator before.
+    bool const   dependent = decl->isDependentContext();
+    std::int64_t next      = 0;
     for (clang::EnumConstantDecl const *ec : decl->enumerators()) {
         BoundEnumerator entry;
-        entry.name  = ec->getNameAsString();
-        entry.value = ec->getInitVal().getExtValue();
-        entry.doc   = extract_doc(ec, _context);
+        entry.name = ec->getNameAsString();
+        if (!dependent) {
+            entry.value = ec->getInitVal().getExtValue();
+        } else {
+            entry.value                  = next;
+            clang::Expr const      *init = ec->getInitExpr();
+            clang::Expr::EvalResult result;
+            if (init != nullptr && !init->isValueDependent() && init->EvaluateAsInt(result, _context)) {
+                entry.value = result.Val.getInt().getExtValue();
+            }
+        }
+        next      = entry.value + 1;
+        entry.doc = extract_doc(ec, _context);
         e.enumerators.push_back(std::move(entry));
     }
 

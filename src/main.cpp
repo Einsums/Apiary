@@ -513,6 +513,7 @@ int main(int argc, char const **argv) {
     // and dropping it there would delete real API documentation to solve a
     // Python-naming problem it does not have.
     apiary::drop_unbindable_names(g_module);
+    apiary::report_name_collisions(g_module);
 
     apiary::EmitOptions opts;
     opts.module_name            = g_module_name;
@@ -562,9 +563,10 @@ int main(int argc, char const **argv) {
         source_label = g_register_fn.empty() ? std::string{g_module_name} : std::string{g_register_fn};
     }
 
-    llvm::errs() << "apiary: " << source_label << ": " << report.total_defs << " binding statement(s) from "
-                 << g_module.classes.size() << " class(es), " << g_module.functions.size() << " function(s), "
-                 << g_module.enums.size() << " enum(s) in module '" << g_module_name << "'\n";
+    apiary::EntityCounts const counts = apiary::count_entities(g_module);
+    llvm::errs() << "apiary: " << source_label << ": " << report.total_defs << " binding statement(s) from " << counts.classes
+                 << " class(es), " << g_module.functions.size() << " function(s), " << counts.enums << " enum(s) in module '"
+                 << g_module_name << "'\n";
 
     // Binding nothing is an error by default. Such a module still compiles,
     // links, and imports, so every downstream check passes while it exposes

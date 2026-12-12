@@ -1511,6 +1511,17 @@ void emit_index_protocol_nanobind(llvm::raw_string_ostream &os, std::string cons
        << "        })\n";
 }
 
+void emit_enum(llvm::raw_string_ostream &os, BoundEnum const &e, Backend const &b, std::string const &mod_var);
+
+// Whether a class's nested enums are registered in the class's own scope
+// (``Parent.Inner`` in Python), as C++ scopes them. That needs the class
+// object, so it holds for a class this TU binds as a class: not a hidden one,
+// an external one (its owning module binds it), or an exception. The nested
+// enums of those stay at module scope.
+bool scopes_nested_enums(BoundClass const &cls) {
+    return !is_hidden(cls) && !cls.is_external && !DirectiveView(cls.directives).has("exception");
+}
+
 // Emit one py::class_<> block, given the concrete C++ type to bind and the
 // Python identifier to expose it as. The non-template path passes the
 // class's own qualified name; the template path calls this once per
@@ -1575,7 +1586,42 @@ void emit_class_body(llvm::raw_string_ostream &os, BoundClass const &cls, std::s
         bases.resize(1);
     }
 
-    os << "    " << b.ns << "::class_<" << concrete_type;
+    // A nested enum is registered in the class's scope, and before the class's
+    // methods: a constructor default such as ``Mode::Read`` is converted when
+    // its .def runs, and that needs the enum bound. So the class object is
+    // created first, into a variable, and the chain continues from it.
+    // Inside a class template, a member type such as a nested enum is spelled
+    // through the template's own name, without arguments ("ns::Grid::Layout").
+    // Name it through this instantiation instead ("ns::Grid<float>::Layout"),
+    // or the binding does not compile.
+    std::string const template_scope = cls.qualified_name + "::";
+    std::string const concrete_scope = concrete_type + "::";
+    auto              concrete       = [&](std::string s) {
+        if (concrete_scope == template_scope) {
+            return s;
+        }
+        for (std::size_t at = s.find(template_scope); at != std::string::npos; at = s.find(template_scope, at + concrete_scope.size())) {
+            s.replace(at, template_scope.size(), concrete_scope);
+        }
+        return s;
+    };
+
+    std::vector<BoundEnum> scoped_enums;
+    for (auto const &e : cls.nested_enums) {
+        if (is_hidden(e)) {
+            continue;
+        }
+        // A class template's nested enum is a distinct type per instantiation.
+        BoundEnum instance      = e;
+        instance.qualified_name = concrete(e.qualified_name);
+        scoped_enums.push_back(std::move(instance));
+    }
+    if (!scoped_enums.empty()) {
+        os << "    {\n    auto cls = ";
+    } else {
+        os << "    ";
+    }
+    os << b.ns << "::class_<" << concrete_type;
     if (!holder.empty()) {
         os << ", " << holder;
     }
@@ -1600,7 +1646,15 @@ void emit_class_body(llvm::raw_string_ostream &os, BoundClass const &cls, std::s
         emit_nanobind_buffer_slot(os, cls, concrete_type, arg_bindings, b);
     }
     emit_doc_arg(os, cls);
-    os << ")\n";
+    os << ")";
+    if (!scoped_enums.empty()) {
+        os << ";\n";
+        for (BoundEnum const &e : scoped_enums) {
+            emit_enum(os, e, b, "cls");
+        }
+        os << "    cls";
+    }
+    os << "\n";
 
     // Constructors. Skip if the class is marked @nocopy / @nomove and the
     // ctor would be the implicit copy/move; the simple heuristic here is
@@ -1635,9 +1689,9 @@ void emit_class_body(llvm::raw_string_ostream &os, BoundClass const &cls, std::s
             ctor_bindings[kv.first] = kv.second;
         }
         for (auto &p : expanded_params) {
-            p.type = substitute_template_params(p.type, ctor_bindings);
+            p.type = concrete(substitute_template_params(p.type, ctor_bindings));
             if (p.default_value) {
-                p.default_value = substitute_template_params(*p.default_value, ctor_bindings);
+                p.default_value = concrete(substitute_template_params(*p.default_value, ctor_bindings));
             }
         }
         if (ctor.has_variadic_pack) {
@@ -1700,11 +1754,11 @@ void emit_class_body(llvm::raw_string_ostream &os, BoundClass const &cls, std::s
         for (auto const &kv : collect_member_bindings(m.directives)) {
             method_bindings[kv.first] = kv.second;
         }
-        m.return_type = substitute_template_params(m.return_type, method_bindings);
+        m.return_type = concrete(substitute_template_params(m.return_type, method_bindings));
         for (auto &p : m.params) {
-            p.type = substitute_template_params(p.type, method_bindings);
+            p.type = concrete(substitute_template_params(p.type, method_bindings));
             if (p.default_value) {
-                p.default_value = substitute_template_params(*p.default_value, method_bindings);
+                p.default_value = concrete(substitute_template_params(*p.default_value, method_bindings));
             }
         }
     }
@@ -1716,7 +1770,7 @@ void emit_class_body(llvm::raw_string_ostream &os, BoundClass const &cls, std::s
     // the field type for the same reason as methods above.
     for (auto const &f : cls.fields) {
         BoundField fr = f;
-        fr.type       = substitute_template_params(fr.type, arg_bindings);
+        fr.type       = concrete(substitute_template_params(fr.type, arg_bindings));
         emit_field(os, concrete_type, fr, b);
     }
 
@@ -1982,6 +2036,9 @@ void emit_class_body(llvm::raw_string_ostream &os, BoundClass const &cls, std::s
         if (!d->args.empty()) {
             os << "    " << b.ns << "::implicitly_convertible<" << d->args.front() << ", " << concrete_type << ">();\n\n";
         }
+    }
+    if (!scoped_enums.empty()) {
+        os << "    }\n\n";
     }
 }
 
@@ -2705,8 +2762,10 @@ void emit_function(llvm::raw_string_ostream &os, BoundFunction const &f, Backend
 // arbitrarily deep nested-class chains.
 // NOLINTNEXTLINE(misc-no-recursion)
 void collect_nested_enums(BoundClass const &cls, std::vector<BoundEnum const *> &out) {
-    for (auto const &e : cls.nested_enums) {
-        out.push_back(&e);
+    if (!scopes_nested_enums(cls)) {
+        for (auto const &e : cls.nested_enums) {
+            out.push_back(&e);
+        }
     }
     for (auto const &n : cls.nested_classes) {
         collect_nested_enums(n, out);
@@ -2993,10 +3052,11 @@ std::string emit(Module const &module_, EmitOptions const &opts) {
     std::string              buffer;
     llvm::raw_string_ostream os(buffer);
 
+    EntityCounts const counts = count_entities(module_);
     os << "// This file is generated by apiary. Do not edit.\n"
        << "//\n"
-       << "// Source IR contains " << module_.classes.size() << " class(es), " << module_.functions.size() << " function(s), "
-       << module_.enums.size() << " enum(s).\n\n";
+       << "// Source IR contains " << counts.classes << " class(es), " << module_.functions.size() << " function(s), " << counts.enums
+       << " enum(s).\n\n";
 
     // Source headers the bindings refer to, the backend headers, and the
     // ``namespace py = ...;`` alias.

@@ -18,14 +18,14 @@ class Order(enum.IntEnum):
     Ascending = 0
     Descending = 1
 
-class Mode(enum.IntEnum):
-    Fast = 0
-    Exact = 1
-
 class Solver:
     """Owns a nested enum used as a default argument below."""
+    class Mode(enum.IntEnum):
+        Fast = 0
+        Exact = 1
+
     def __init__(self) -> None: ...
-    def run(self, mode: Mode = ...) -> None:
+    def run(self, mode: Solver.Mode = ...) -> None:
         """Default argument naming a nested enumerator: the enum's binding must be
         emitted before this method's.
         """

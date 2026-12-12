@@ -619,4 +619,17 @@ struct Module {
 /// @return The textual dump.
 std::string dump(Module const &module_);
 
+/// @brief Totals of a module's classes and enums, nested ones included.
+struct EntityCounts {
+    /// Classes, at any depth of nesting.
+    std::size_t classes = 0;
+    /// Enums, at namespace scope and nested in classes at any depth.
+    std::size_t enums = 0;
+};
+
+/// @brief Count the module's classes and enums, nested ones included.
+/// @param module_ The IR module to count.
+/// @return The totals.
+EntityCounts count_entities(Module const &module_);
+
 } // namespace apiary

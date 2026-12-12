@@ -67,6 +67,22 @@ std::vector<std::string> split_instantiation_args(std::string const &combo);
 /// @param module_ The module to filter in place.
 void drop_unbindable_names(Module &module_);
 
+/// @brief Report two entities that would bind under one Python name in one scope.
+///
+/// Classes (each instantiation of a class template counts), exceptions, and
+/// enums bound at module scope share a module's namespace, so two of them with
+/// one name collide: pybind11 refuses the second at import, nanobind replaces
+/// the first. Two classes of one name in different C++ namespaces do this, as
+/// do the nested classes of two classes. A function collides with any of them,
+/// though not with another function, which is an overload.
+///
+/// It reports ``duplicate-python-name``, an error by default, naming both
+/// declarations, so the clash is found when the bindings are generated rather
+/// than when the module is imported.
+///
+/// @param module_ The module to check.
+void report_name_collisions(Module const &module_);
+
 /// @brief One C++ parameter after a template parameter pack has been expanded.
 struct ExpandedParam {
     /// Concrete parameter type, with the pack's template parameter substituted.

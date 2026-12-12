@@ -100,16 +100,16 @@ def cpp_surface(cpp: str) -> set[str]:
         prefix = var_to_path.get(parent, "")
         var_to_path[var] = f"{prefix}.{name}" if prefix else name
 
+    # Only module-level receivers count: `m` or a submodule variable. A class
+    # member's `.def` captures no receiver, `py::init` / helper calls are not
+    # `.def("name"` at all, and an enum registered in its class's scope names
+    # the class object (`cls`) as its receiver.
     out: set[str] = set()
-    for pattern in (_CLASS, _ENUM, _EXCEPTION):
+    for pattern in (_CLASS, _ENUM, _EXCEPTION, _DEF, _ATTR_DEF):
         for var, name in pattern.findall(cpp):
+            if var not in var_to_path and var != "m":
+                continue
             out.add(f"{var_to_path.get(var, '')}:{name}")
-    for var, name in _DEF.findall(cpp) + _ATTR_DEF.findall(cpp):
-        # Only module-level receivers count; a class member's `.def` captures no
-        # receiver, and `py::init` / helper calls are not `.def("name"` at all.
-        if var not in var_to_path and var != "m":
-            continue
-        out.add(f"{var_to_path.get(var, '')}:{name}")
     return out
 
 
@@ -141,6 +141,11 @@ PYBIND11_MODULE(m, m) {
   auto _sub_deep = _sub_core.def_submodule("deep");
 
   py::enum_<ns::Layout>(m, "Layout").value("RowMajor", ns::Layout::RowMajor);
+  {
+    auto cls = py::class_<ns::Solver>(m, "Solver");
+    py::enum_<ns::Solver::Mode>(cls, "Mode").value("Fast", ns::Solver::Mode::Fast);
+    cls.def("run", static_cast<void (ns::Solver::*)()>(&ns::Solver::run));
+  }
   py::register_exception<ns::ShapeError>(_sub_core, "ShapeError");
 
   py::class_<ns::Tensor<double, std::allocator<double>>>(
@@ -168,6 +173,8 @@ PYBIND11_MODULE(m, m) {
 
 _PARSER_EXPECTED = {
     ":Layout",                 # enum at the top level
+    ":Solver",                 # class created into a variable for its nested enum
+    # and NOT "Mode" or "run": both are registered on the class object
     "core:ShapeError",         # exception type in a submodule
     "core:Tensor_double",      # class in a submodule, nested template args
     ":plain",                  # ordinary module-level def

@@ -168,6 +168,32 @@ struct APIARY_EXPOSE APIARY_BUFFER_PROTOCOL APIARY_BUFFER_FROM(einsums::fixture:
 } // namespace einsums::fixture
 HPP
 
+# Entities that would bind under one Python name in one scope: classes of one
+# name in two namespaces, the nested classes of two classes, and a function
+# named like a class. Overloads and one name in two submodules are fine.
+cat > "${WORK}/collisions.hpp" <<'HPP'
+#include <apiary/Annotations.hpp>
+namespace wx::opt {
+struct APIARY_EXPOSE Options {};
+} // namespace wx::opt
+namespace wx::solve {
+struct APIARY_EXPOSE Options {};
+} // namespace wx::solve
+namespace wx {
+struct APIARY_EXPOSE Outer {
+    struct APIARY_EXPOSE Item {};
+};
+struct APIARY_EXPOSE Other {
+    struct APIARY_EXPOSE Item {};
+};
+APIARY_EXPOSE int Options(int x);
+APIARY_EXPOSE int f(int x);
+APIARY_EXPOSE int f(double x);
+APIARY_EXPOSE APIARY_MODULE("a") int g();
+struct APIARY_EXPOSE APIARY_MODULE("b") g {};
+} // namespace wx
+HPP
+
 collect_path() {
     local header="$1"
     shift
@@ -215,6 +241,9 @@ collect() {
     echo
     echo "### ref-qualified methods under nanobind (lambdas, so only && warns)"
     collect qualifiers.hpp --target nanobind
+    echo
+    echo "### one Python name bound twice in one scope"
+    collect_path "${WORK}/collisions.hpp"
     echo
     echo "### undocumented public entities (docs mode)"
     collect_path "${WORK}/undocumented_refs.hpp" --emit-cpp-docs-json --report-undocumented

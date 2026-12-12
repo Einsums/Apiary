@@ -39,10 +39,8 @@ struct Check {
 // conceived described behavior that does not exist.)
 std::vector<Check> &registry() {
     static std::vector<Check> checks = {
-        {"moved-from-self", Severity::Warning,
-         "an rvalue-qualified method, bound through a lambda that moves from the object"},
-        {"unrepresentable-pack", Severity::Warning,
-         "a parameter pack that survived expansion, so a '...' reached the output"},
+        {"moved-from-self", Severity::Warning, "an rvalue-qualified method, bound through a lambda that moves from the object"},
+        {"unrepresentable-pack", Severity::Warning, "a parameter pack that survived expansion, so a '...' reached the output"},
         // An error, not a warning: the entity is DROPPED, and a build that quietly
         // lacks a function the source asked for is worse than one that stops.
         {"invalid-python-name", Severity::Error, "a binding name that is not a Python identifier; nothing is bound"},
@@ -50,6 +48,9 @@ std::vector<Check> &registry() {
         // An error for the same reason: what the directive asked for is not in
         // the binding, and the alternative is an extension that imports fine and
         // then lacks a protocol or a base class the source declared.
+        // An error: the module this would generate does not import.
+        {"duplicate-python-name", Severity::Error,
+         "two entities that bind under one Python name in one scope; the module would not import"},
         {"unsupported-on-target", Severity::Error,
          "a directive the selected binding library (--target) cannot express; it is left out of the binding"},
     };
