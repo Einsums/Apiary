@@ -28,6 +28,7 @@ bool directive_takes_free_form_tail(llvm::StringRef name) {
         .Case("iterator_std", true)
         .Case("index_protocol_std", true)
         .Case("implicit_from", true)
+        .Case("repr_from", true)
         .Case("template_kwargs", true)
         .Default(false);
 }

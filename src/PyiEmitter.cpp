@@ -1608,6 +1608,12 @@ void emit_class_body(std::ostringstream &os, BoundClass const &cls, ClassEmissio
         wrote_anything = true;
     }
 
+    // APIARY_REPR / APIARY_REPR_FROM bind __repr__.
+    if (has_directive(cls.directives, "repr") || has_directive(cls.directives, "repr_from")) {
+        os << "    def __repr__(self) -> str: ...\n";
+        wrote_anything = true;
+    }
+
     // Methods (skip property accessors and destructor).
     //
     // APIARY_INSTANTIATE_MEMBER_AS fans out one Python method

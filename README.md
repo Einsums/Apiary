@@ -128,6 +128,8 @@ production builds carry no overhead.
 | `APIARY_BUFFER_PROTOCOL` | Flip on pybind11's buffer protocol. Pair with `BUFFER_FROM`. |
 | `APIARY_BUFFER_FROM(helper)` | Free function `helper(T&)` returning `py::buffer_info`; codegen wraps it in a `.def_buffer()` lambda. |
 | `APIARY_IMPLICIT_FROM(Source)` | Emit `py::implicitly_convertible<Source, Class>()` after the binding. |
+| `APIARY_REPR` | Bind `__repr__` from the class's `operator<<`, else its `to_string` (chosen by the compiler; neither is a compile error). |
+| `APIARY_REPR_FROM(fn)` | Bind `__repr__` from `fn`: a member function (`self.fn()`), or a free function (`fn(self)`) returning text. |
 | `APIARY_DYNAMIC_ATTR` | Allow Python instances to carry arbitrary attributes. |
 | `APIARY_NOCOPY` | Skip generation of the copy-ctor binding. |
 | `APIARY_NOMOVE` | Skip generation of the move-ctor binding. |

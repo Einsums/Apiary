@@ -274,6 +274,33 @@
 /// ``throw einsums::TensorError("...")`` from C++) crosses the boundary cleanly.
 #define APIARY_EXCEPTION APIARY_DETAIL_ANNOTATE("exception")
 
+/// @brief Give the class a Python ``__repr__`` from its C++ text form.
+///
+/// The text comes from ``operator<<(std::ostream &, T const &)`` when the class
+/// has one, else from ``to_string(T const &)`` (found by ADL, or
+/// ``std::to_string``); a class with neither fails to compile with a message
+/// saying so. The choice is made by the compiler, per template instantiation.
+///
+/// @code
+///     struct APIARY_EXPOSE APIARY_REPR Point { double x, y; };
+///     std::ostream &operator<<(std::ostream &, Point const &);
+/// @endcode
+#define APIARY_REPR APIARY_DETAIL_ANNOTATE("repr")
+
+/// @brief Give the class a Python ``__repr__`` from a named function.
+///
+/// ``fn`` is a member function, called as ``self.fn()``, or a free function
+/// taking the object, called as ``fn(self)`` (always, when the name is
+/// qualified); either returns something a ``std::string`` can be built from.
+///
+/// @code
+///     struct APIARY_EXPOSE APIARY_REPR_FROM(describe) Shape {
+///         std::string describe() const;
+///     };
+/// @endcode
+/// @param fn the function's name
+#define APIARY_REPR_FROM(fn) APIARY_DETAIL_ANNOTATE("repr_from:" #fn)
+
 /// @brief Bind an enum of bit flags as a Python ``enum.Flag``.
 ///
 /// Members combine with ``|``, ``&`` and ``~`` in Python, and a combination

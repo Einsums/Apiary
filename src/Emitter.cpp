@@ -2077,6 +2077,21 @@ void emit_class_body(llvm::raw_string_ostream &os, BoundClass const &cls, std::s
         }
     }
 
+    // __repr__ from the class's C++ text form (see kReprHelpers).
+    if (v.has("repr")) {
+        os << "        .def(\"__repr__\", [](" << concrete_type << " const &self) { return apiary_repr::of(self); })\n";
+    } else if (auto const *r = v.first("repr_from"); r != nullptr && !r->args.empty()) {
+        std::string const &fn = r->args.front();
+        os << "        .def(\"__repr__\", [](" << concrete_type << " const &self) { return ";
+        if (fn.find("::") != std::string::npos) {
+            os << "std::string(" << fn << "(self));";
+        } else {
+            os << "apiary_repr::from([](auto const &s) -> decltype(s." << fn << "()) { return s." << fn << "(); }, "
+               << "[](auto const &s) -> decltype(" << fn << "(s)) { return " << fn << "(s); }, self);";
+        }
+        os << " })\n";
+    }
+
     // Iterator protocol (Plan C). User provides STL-style begin()/end()
     // member functions; codegen emits __iter__ via py::make_iterator with
     // a keep_alive policy so the iterator can outlive the
@@ -3115,6 +3130,76 @@ void collect_deprecations(BoundClass const &cls, std::set<std::string> &out) {
     }
 }
 
+// NOLINTNEXTLINE(misc-no-recursion)
+bool any_class_has(std::vector<BoundClass> const &classes, llvm::StringRef directive) {
+    return std::any_of(classes.begin(), classes.end(),
+                       [&](BoundClass const &c) { return has_directive(c, directive) || any_class_has(c.nested_classes, directive); });
+}
+
+// The text a class's __repr__ returns (APIARY_REPR, APIARY_REPR_FROM): the
+// compiler picks operator<< or to_string by the same lookup the C++ code
+// would use, per template instantiation, and says which is missing when a
+// class has neither.
+constexpr char const *kReprHelpers = R"apiary(#include <ostream>
+#include <sstream>
+#include <string>
+#include <type_traits>
+#include <utility>
+
+namespace apiary_repr {
+
+template <typename T, typename = void>
+struct streams : std::false_type {};
+template <typename T>
+struct streams<T, std::void_t<decltype(std::declval<std::ostream &>() << std::declval<T const &>())>> : std::true_type {};
+
+namespace adl {
+using std::to_string;
+template <typename T>
+auto call(T const &value) -> decltype(to_string(value)) {
+    return to_string(value);
+}
+} // namespace adl
+
+template <typename T, typename = void>
+struct has_to_string : std::false_type {};
+template <typename T>
+struct has_to_string<T, std::void_t<decltype(adl::call(std::declval<T const &>()))>> : std::true_type {};
+
+// APIARY_REPR: operator<<, else to_string.
+template <typename T>
+std::string of(T const &value) {
+    if constexpr (streams<T>::value) {
+        std::ostringstream text;
+        text << value;
+        return text.str();
+    } else {
+        static_assert(has_to_string<T>::value, "APIARY_REPR needs operator<<(std::ostream &, T const &) or to_string(T const &)");
+        return std::string(adl::call(value));
+    }
+}
+
+// APIARY_REPR_FROM(fn): the member function fn when there is one, else the free function.
+template <typename Member, typename Free, typename T>
+std::string from(Member member, Free free, T const &value) {
+    if constexpr (std::is_invocable_v<Member, T const &>) {
+        return std::string(member(value));
+    } else {
+        static_assert(std::is_invocable_v<Free, T const &>, "APIARY_REPR_FROM names neither a member function nor a free function of the class");
+        return std::string(free(value));
+    }
+}
+
+} // namespace apiary_repr
+
+)apiary";
+
+void emit_repr_helpers(llvm::raw_string_ostream &os, Module const &module_) {
+    if (any_class_has(module_.classes, "repr") || any_class_has(module_.classes, "repr_from")) {
+        os << kReprHelpers;
+    }
+}
+
 // The messages of a module's deprecated functions, methods, constructors and
 // classes, each once.
 std::set<std::string> module_deprecations(Module const &module_) {
@@ -3244,6 +3329,7 @@ std::string emit(Module const &module_, EmitOptions const &opts) {
     emit_deprecation_silencer(os, module_);
     emit_includes_and_ns(os, opts, b);
     emit_deprecation_guards(os, module_, b);
+    emit_repr_helpers(os, module_);
 
     // We deliberately do NOT emit ``template class Class<args>;`` here.
     // Explicit instantiation in the codegen TU duplicates the one already
@@ -3721,6 +3807,7 @@ std::vector<ShardFile> emit_shards(Module const &module_, EmitOptions const &opt
         emit_deprecation_silencer(os, module_);
         emit_includes_and_ns(os, opts, b);
         emit_deprecation_guards(os, module_, b);
+        emit_repr_helpers(os, module_);
 
         // Shard 0 owns the dispatcher, so it forward-declares every shard
         // function (each defined in its sibling TU) and calls them in order.
