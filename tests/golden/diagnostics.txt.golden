@@ -29,6 +29,16 @@ pickle_unresolved.hpp:7:48: error: apiary: APIARY_PICKLE on 'einsums::fixture::O
 apiary: 2 diagnostic error(s), 0 warning(s)
 apiary: 2 error(s); refusing to write the generated file.
 
+### APIARY_TRAMPOLINE where it cannot work (refused)
+trampoline_invalid.hpp:11:40: error: apiary: APIARY_TRAMPOLINE on 'einsums::fixture::Hidden': the pure virtual 'einsums::fixture::Hidden::secret' is not exposed, so a Python subclass cannot implement it and the trampoline would stay abstract. Expose it. [trampoline-abstract]
+trampoline_invalid.hpp:17:40: error: apiary: APIARY_TRAMPOLINE on 'einsums::fixture::Named': the pure virtual 'name' binds as a property, which a trampoline cannot override, so a Python subclass could not implement it. [invalid-trampoline]
+trampoline_invalid.hpp:7:40: error: apiary: APIARY_TRAMPOLINE on 'einsums::fixture::Plain': it has no exposed virtual method for Python to override. [invalid-trampoline]
+trampoline_invalid.hpp:4:40: error: apiary: APIARY_TRAMPOLINE on 'einsums::fixture::Sealed': the class is final, so nothing can derive from it, the trampoline included. [invalid-trampoline]
+trampoline_invalid.hpp:22:71: error: apiary: APIARY_TRAMPOLINE on 'einsums::fixture::Shared': under pybind11 a trampolined class is held by py::smart_holder, which keeps a Python subclass alive in a std::shared_ptr or std::unique_ptr too; remove its APIARY_HOLDER(std::shared_ptr). [invalid-trampoline]
+trampoline_invalid.hpp:32:53: error: apiary: 'einsums::fixture::Leaf' shares a class hierarchy with an APIARY_TRAMPOLINE class, which pybind11 holds by py::smart_holder, and it cannot be mixed with APIARY_HOLDER(std::unique_ptr); remove the holder. [invalid-trampoline]
+apiary: 6 diagnostic error(s), 0 warning(s)
+apiary: 6 error(s); refusing to write the generated file.
+
 ### a check silenced
 
 ### what nanobind cannot express (refused under --target nanobind)

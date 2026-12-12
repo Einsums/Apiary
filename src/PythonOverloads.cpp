@@ -9,6 +9,7 @@
 #include <array>
 #include <cctype>
 #include <cstddef>
+#include <functional>
 #include <map>
 #include <set>
 #include <string>
@@ -586,6 +587,160 @@ void escape_python_keywords(Module &module_) {
     }
     for (BoundOpaque &o : module_.opaques) {
         escape_entity(o);
+    }
+}
+
+namespace {
+
+bool has(BoundEntityCommon const &e, std::string_view directive) {
+    return std::any_of(e.directives.begin(), e.directives.end(), [&](Directive const &d) { return d.name == directive; });
+}
+
+std::string const *holder_of(BoundClass const &cls) {
+    for (Directive const &d : cls.directives) {
+        if (d.name == "holder" && !d.args.empty()) {
+            return &d.args.front();
+        }
+    }
+    return nullptr;
+}
+
+// A class's name without template arguments, as a base names it.
+std::string class_key(std::string const &name) {
+    return name.substr(0, name.find('<'));
+}
+
+// Every bound class, nested ones included, by class_key.
+// NOLINTNEXTLINE(misc-no-recursion)
+void index_classes(std::vector<BoundClass> &classes, std::map<std::string, BoundClass *> &out) {
+    for (BoundClass &cls : classes) {
+        if (!cls.is_external) {
+            out.emplace(class_key(cls.qualified_name), &cls);
+        }
+        index_classes(cls.nested_classes, out);
+    }
+}
+
+// What an override must match: the name and the parameter types, the
+// qualifiers included.
+std::string override_key(BoundMethod const &m) {
+    std::string key = m.name + "(";
+    for (BoundParam const &p : m.params) {
+        key += (p.type_canonical.empty() ? p.type : p.type_canonical) + ",";
+    }
+    return key + ")" + (m.is_const ? " const" : "") + m.ref_qualifier;
+}
+
+// A property accessor is overridden in Python by a property, which the
+// override macros cannot call, so only ordinary methods and operators count.
+bool overridable(BoundMethod const &m) {
+    return m.is_virtual && !m.is_static && !m.is_destructor && !m.specifiers.is_final && !hidden(m) && !has(m, "getter") &&
+           !has(m, "setter");
+}
+
+// The exposed virtuals of `cls`'s bound bases that are not class templates,
+// nearest first, skipping any `seen` (overridden nearer); final ones end the
+// chain for their signature.
+// NOLINTNEXTLINE(misc-no-recursion)
+void collect_inherited(BoundClass const &cls, std::map<std::string, BoundClass *> const &classes, std::set<std::string> &seen,
+                       std::vector<BoundMethod> &out) {
+    for (std::string const &base : cls.bases) {
+        auto const it = classes.find(class_key(base));
+        if (it == classes.end() || it->second->is_template) {
+            continue;
+        }
+        BoundClass const &b = *it->second;
+        for (BoundMethod const &m : b.methods) {
+            if (m.is_virtual && !m.is_static && !m.is_destructor && seen.insert(override_key(m)).second && overridable(m)) {
+                out.push_back(m);
+            }
+        }
+        collect_inherited(b, classes, seen, out);
+    }
+}
+
+} // namespace
+
+void prepare_trampolines(Module &module_) {
+    std::map<std::string, BoundClass *> classes;
+    index_classes(module_.classes, classes);
+
+    // The hierarchies, as sets of class keys joined through bound bases.
+    std::map<std::string, std::string>              parent;
+    std::function<std::string(std::string const &)> root = [&](std::string const &k) {
+        auto it = parent.find(k);
+        if (it == parent.end() || it->second == k) {
+            return k;
+        }
+        std::string r = root(it->second);
+        parent[k]     = r;
+        return r;
+    };
+    for (auto const &[key, cls] : classes) {
+        parent.emplace(key, key);
+        for (std::string const &base : cls->bases) {
+            std::string const base_key = class_key(base);
+            if (classes.count(base_key) != 0U) {
+                parent.emplace(base_key, base_key);
+                parent[root(key)] = root(base_key);
+            }
+        }
+    }
+
+    std::set<std::string> smart_roots;
+    for (auto const &[key, cls] : classes) {
+        if (!has(*cls, "trampoline") || hidden(*cls)) {
+            continue;
+        }
+        auto invalid = [&](std::string const &why) {
+            diag::report("invalid-trampoline", cls->location, "APIARY_TRAMPOLINE on '" + cls->qualified_name + "': " + why);
+        };
+        if (cls->is_final) {
+            invalid("the class is final, so nothing can derive from it, the trampoline included.");
+            continue;
+        }
+        if (holder_of(*cls) != nullptr) {
+            invalid("under pybind11 a trampolined class is held by py::smart_holder, which keeps a Python subclass alive in "
+                    "a std::shared_ptr or std::unique_ptr too; remove its APIARY_HOLDER(" +
+                    *holder_of(*cls) + ").");
+            continue;
+        }
+        std::set<std::string> seen;
+        for (BoundMethod const &m : cls->methods) {
+            if (m.is_virtual && !m.is_static && !m.is_destructor) {
+                seen.insert(override_key(m));
+            }
+        }
+        cls->inherited_virtuals.clear();
+        collect_inherited(*cls, classes, seen, cls->inherited_virtuals);
+        auto const accessor = std::find_if(cls->methods.begin(), cls->methods.end(), [](BoundMethod const &m) {
+            return m.is_pure_virtual && (has(m, "getter") || has(m, "setter"));
+        });
+        if (accessor != cls->methods.end()) {
+            invalid("the pure virtual '" + accessor->name +
+                    "' binds as a property, which a trampoline cannot override, so a Python subclass could not implement it.");
+            continue;
+        }
+        bool const own = std::any_of(cls->methods.begin(), cls->methods.end(), overridable);
+        if (!own && cls->inherited_virtuals.empty()) {
+            invalid("it has no exposed virtual method for Python to override.");
+            continue;
+        }
+        smart_roots.insert(root(key));
+    }
+    for (auto const &[key, cls] : classes) {
+        if (smart_roots.count(root(key)) == 0U) {
+            continue;
+        }
+        std::string const *holder = holder_of(*cls);
+        if (holder != nullptr && *holder == "std::unique_ptr") {
+            diag::report("invalid-trampoline", cls->location,
+                         "'" + cls->qualified_name +
+                             "' shares a class hierarchy with an APIARY_TRAMPOLINE class, which pybind11 holds by "
+                             "py::smart_holder, and it cannot be mixed with APIARY_HOLDER(std::unique_ptr); remove the holder.");
+        } else if (holder == nullptr) {
+            cls->smart_holder = true;
+        }
     }
 }
 

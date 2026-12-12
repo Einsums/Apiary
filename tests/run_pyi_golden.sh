@@ -72,6 +72,7 @@ readonly CASES=(
     "fixture_opaque|opaque.hpp|opaque.pyi.golden"
     "fixture_python_keywords|python_keywords.hpp|python_keywords.pyi.golden"
     "fixture_pickling|pickling.hpp|pickling.pyi.golden"
+    "fixture_trampolines|trampolines.hpp|trampolines.pyi.golden"
 )
 
 # Run the tool with --stub-output, writing the stub to $1. The .cpp output is

@@ -81,6 +81,28 @@
 /// @param ... the holder type, e.g. ``APIARY_HOLDER(std::shared_ptr)``
 #define APIARY_HOLDER(...) APIARY_DETAIL_ANNOTATE("holder:" #__VA_ARGS__)
 
+/// @brief Let Python subclasses override the class's virtual methods.
+///
+/// Apiary generates the trampoline class (an override of each exposed virtual
+/// method that calls into Python when a subclass defines it), so a C++ caller
+/// holding the object reaches the Python method. It covers the class's own
+/// exposed virtuals and those of its bound bases that are not class templates.
+/// An abstract class becomes constructible from Python, as a subclass that
+/// implements its pure virtuals; every pure virtual must be exposed
+/// (``trampoline-abstract`` otherwise).
+///
+/// Under pybind11 the class is held by ``py::smart_holder``, as is every bound
+/// class it shares a hierarchy with (pybind11 does not mix it with the default
+/// ``std::unique_ptr``), so C++ can keep a Python subclass's object, through a
+/// ``std::shared_ptr`` or ``std::unique_ptr``, after Python lets go of it;
+/// such a class cannot also name an APIARY_HOLDER. Under nanobind, keep one
+/// through a ``std::shared_ptr``.
+///
+/// An exception raised by a Python override reaches the C++ caller as the
+/// library's Python-error exception; in a ``noexcept`` virtual that ends the
+/// program.
+#define APIARY_TRAMPOLINE APIARY_DETAIL_ANNOTATE("trampoline")
+
 /// @brief Enable the pybind11 buffer protocol for this class (required for NumPy
 /// zero-copy interop on tensor types).
 /// @note Implied by APIARY_BUFFER_FROM and APIARY_BUFFER_PROTOCOL_STD, which are what

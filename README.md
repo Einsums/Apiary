@@ -125,6 +125,7 @@ production builds carry no overhead.
 | Macro | Purpose |
 |---|---|
 | `APIARY_HOLDER(std::shared_ptr)` | Override the pybind11 holder type. Default is `std::unique_ptr`. |
+| `APIARY_TRAMPOLINE` | Let Python subclasses override the class's virtual methods, so C++ code calling one through the object reaches the Python method. Apiary writes the trampoline, overriding each exposed virtual of the class and of its bound bases that are not class templates; a class template gets one per instantiation. An abstract class becomes constructible as a Python subclass that implements its pure virtuals, all of which must be exposed (`trampoline-abstract` otherwise). Under pybind11 the class, and every bound class in its hierarchy, is held by `py::smart_holder`, so C++ can keep a Python subclass's object through a `std::shared_ptr` or `std::unique_ptr` after Python lets go; an `APIARY_HOLDER` on the class, or `APIARY_HOLDER(std::unique_ptr)` on another class in its hierarchy, is the `invalid-trampoline` error. Under nanobind, keep one through a `std::shared_ptr`. |
 | `APIARY_BUFFER_PROTOCOL` | Flip on pybind11's buffer protocol. Pair with `BUFFER_FROM`. |
 | `APIARY_BUFFER_FROM(helper)` | Free function `helper(T&)` returning `py::buffer_info`; codegen wraps it in a `.def_buffer()` lambda. |
 | `APIARY_IMPLICIT_FROM(Source)` | Emit `py::implicitly_convertible<Source, Class>()` after the binding. |

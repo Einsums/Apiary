@@ -1627,6 +1627,46 @@ bool holds_nested_classes(BoundClass const &cls) {
 
 // `depth` is how deeply this class is nested inside the class blocks being
 // written, which names the variable its block holds the class object in.
+// The trampoline of an APIARY_TRAMPOLINE class (see prepare_trampolines): a
+// local class overriding each of `overrides` to call the Python subclass's
+// method when it has one, and the C++ one (or, for a pure virtual, an error)
+// when not. Parameters are named a0, a1, ... so no parameter name can clash.
+void emit_trampoline(llvm::raw_string_ostream &os, std::string const &concrete_type, std::vector<BoundMethod> const &overrides,
+                     Backend const &b) {
+    if (b.is_nanobind()) {
+        os << "    struct apiary_trampoline : " << concrete_type << " {\n"
+           << "        NB_TRAMPOLINE(" << concrete_type << ");\n";
+    } else {
+        os << "    struct apiary_trampoline : " << concrete_type << ", py::trampoline_self_life_support {\n"
+           << "        using apiary_base = " << concrete_type << ";\n"
+           << "        using apiary_base::apiary_base;\n";
+    }
+    for (BoundMethod const &m : overrides) {
+        DirectiveView const v(m.directives);
+        auto const         *op = v.first("operator");
+        std::string const   py = op != nullptr && !op->args.empty() ? op->args.front() : py_name_for(m);
+        std::string         params;
+        std::string         args;
+        for (std::size_t i = 0; i < m.params.size(); ++i) {
+            params += (i == 0 ? "" : ", ") + m.params[i].type + " a" + std::to_string(i);
+            args += ", a" + std::to_string(i);
+        }
+        os << "        " << m.return_type << " " << m.name << "(" << params << ")" << (m.is_const ? " const" : "") << m.ref_qualifier
+           << (m.specifiers.noexcept_spec.empty() ? "" : " " + m.specifiers.noexcept_spec) << " override {\n";
+        if (b.is_nanobind()) {
+            os << "            " << (m.is_pure_virtual ? "NB_OVERRIDE_PURE_NAME" : "NB_OVERRIDE_NAME") << "(\"" << py << "\", " << m.name
+               << args << ");\n";
+        } else {
+            // The return type is a macro argument, which a comma would split.
+            os << "            using apiary_return = " << m.return_type << ";\n"
+               << "            " << (m.is_pure_virtual ? "PYBIND11_OVERRIDE_PURE_NAME" : "PYBIND11_OVERRIDE_NAME")
+               << "(apiary_return, apiary_base, \"" << py << "\", " << m.name << args << ");\n";
+        }
+        os << "        }\n";
+    }
+    os << "    };\n";
+}
+
 void emit_class_body(llvm::raw_string_ostream &os, BoundClass const &cls, std::string const &concrete_type, std::string const &py_name,
                      std::unordered_set<std::string> const &bound_class_names, TemplateArgBindings const &arg_bindings, Backend const &b,
                      std::string const &mod_var, int depth = 0) {
@@ -1725,14 +1765,45 @@ void emit_class_body(llvm::raw_string_ostream &os, BoundClass const &cls, std::s
     // the `cls` in the initializer is the new, uninitialized variable.
     bool const        block = !scoped_enums.empty() || !held_classes.empty();
     std::string const var   = depth == 0 ? std::string{"cls"} : "cls" + std::to_string(depth);
+
+    // APIARY_TRAMPOLINE: the class's own exposed virtuals, made concrete for
+    // this instantiation, and those it inherits (prepare_trampolines). The
+    // trampoline is a local class, so the class goes in a block either way.
+    bool const trampoline = v.has("trampoline");
+    if (trampoline) {
+        std::vector<BoundMethod> overrides;
+        for (BoundMethod m : cls.methods) {
+            DirectiveView const mv(m.directives);
+            if (!m.is_virtual || m.is_static || m.is_destructor || m.specifiers.is_final || is_hidden(m) || mv.has("getter") ||
+                mv.has("setter")) {
+                continue;
+            }
+            m.return_type = concrete(substitute_template_params(m.return_type, arg_bindings));
+            for (BoundParam &p : m.params) {
+                p.type = concrete(substitute_template_params(p.type, arg_bindings));
+            }
+            if (!m.specifiers.noexcept_spec.empty()) {
+                m.specifiers.noexcept_spec = concrete(substitute_template_params(m.specifiers.noexcept_spec, arg_bindings));
+            }
+            overrides.push_back(std::move(m));
+        }
+        overrides.insert(overrides.end(), cls.inherited_virtuals.begin(), cls.inherited_virtuals.end());
+        os << "    {\n";
+        emit_trampoline(os, concrete_type, overrides, b);
+    }
     if (block) {
-        os << "    {\n    auto " << var << " = ";
+        os << (trampoline ? "" : "    {\n") << "    auto " << var << " = ";
     } else {
         os << "    ";
     }
     os << b.ns << "::class_<" << concrete_type;
+    if (trampoline) {
+        os << ", apiary_trampoline";
+    }
     if (!holder.empty()) {
         os << ", " << holder;
+    } else if (cls.smart_holder && !b.is_nanobind()) {
+        os << ", py::smart_holder";
     }
     for (std::string const &base : bases) {
         os << ", " << base;
@@ -2193,7 +2264,7 @@ void emit_class_body(llvm::raw_string_ostream &os, BoundClass const &cls, std::s
             os << "    " << b.ns << "::implicitly_convertible<" << d->args.front() << ", " << concrete_type << ">();\n\n";
         }
     }
-    if (block) {
+    if (block || trampoline) {
         os << "    }\n\n";
     }
 }
@@ -3288,6 +3359,14 @@ void emit_object_helpers(llvm::raw_string_ostream &os, Module const &module_, Ba
        << "} // namespace apiary_object\n\n";
 }
 
+// nanobind's trampoline macros (APIARY_TRAMPOLINE) are in a header of their
+// own; pybind11's are in pybind11.h.
+void emit_trampoline_include(llvm::raw_string_ostream &os, Module const &module_, Backend const &b) {
+    if (b.is_nanobind() && any_class_has(module_.classes, "trampoline")) {
+        os << "#include <nanobind/trampoline.h>\n\n";
+    }
+}
+
 void emit_repr_helpers(llvm::raw_string_ostream &os, Module const &module_) {
     if (any_class_has(module_.classes, "repr") || any_class_has(module_.classes, "repr_from")) {
         os << kReprHelpers;
@@ -3530,6 +3609,7 @@ std::string emit(Module const &module_, EmitOptions const &opts) {
     emit_deprecation_guards(os, module_, b);
     emit_repr_helpers(os, module_);
     emit_object_helpers(os, module_, b);
+    emit_trampoline_include(os, module_, b);
 
     // We deliberately do NOT emit ``template class Class<args>;`` here.
     // Explicit instantiation in the codegen TU duplicates the one already
@@ -4030,6 +4110,7 @@ std::vector<ShardFile> emit_shards(Module const &module_, EmitOptions const &opt
         emit_deprecation_guards(os, module_, b);
         emit_repr_helpers(os, module_);
         emit_object_helpers(os, module_, b);
+        emit_trampoline_include(os, module_, b);
 
         // Shard 0 owns the dispatcher, so it forward-declares every shard
         // function (each defined in its sibling TU) and calls them in order.

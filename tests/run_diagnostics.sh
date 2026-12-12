@@ -106,6 +106,48 @@ struct APIARY_EXPOSE APIARY_PICKLE(save, load) Overloaded {
 } // namespace einsums::fixture
 HPP
 
+# APIARY_TRAMPOLINE where it cannot work: a final class; a class with nothing
+# to override; a pure virtual Python cannot see; a pure virtual getter, which
+# binds as a property; an APIARY_HOLDER on the class; and std::unique_ptr
+# held by a class in its hierarchy. Each is refused, not bound to fail.
+cat > "${WORK}/trampoline_invalid.hpp" <<'HPP'
+#pragma once
+#include <apiary/Annotations.hpp>
+namespace einsums::fixture {
+struct APIARY_EXPOSE APIARY_TRAMPOLINE Sealed final {
+    APIARY_EXPOSE Sealed();
+};
+struct APIARY_EXPOSE APIARY_TRAMPOLINE Plain {
+    APIARY_EXPOSE Plain();
+    APIARY_EXPOSE int value() const;
+};
+struct APIARY_EXPOSE APIARY_TRAMPOLINE Hidden {
+    APIARY_EXPOSE Hidden();
+    virtual ~Hidden();
+    APIARY_EXPOSE virtual int shown() const;
+    virtual int secret() const = 0;
+};
+struct APIARY_EXPOSE APIARY_TRAMPOLINE Named {
+    APIARY_EXPOSE Named();
+    virtual ~Named();
+    APIARY_EXPOSE APIARY_GETTER("name") virtual int name() const = 0;
+};
+struct APIARY_EXPOSE APIARY_TRAMPOLINE APIARY_HOLDER(std::shared_ptr) Shared {
+    APIARY_EXPOSE Shared();
+    virtual ~Shared();
+    APIARY_EXPOSE virtual int go();
+};
+struct APIARY_EXPOSE APIARY_TRAMPOLINE Root {
+    APIARY_EXPOSE Root();
+    virtual ~Root();
+    APIARY_EXPOSE virtual int go();
+};
+struct APIARY_EXPOSE APIARY_HOLDER(std::unique_ptr) Leaf : Root {
+    APIARY_EXPOSE Leaf();
+};
+} // namespace einsums::fixture
+HPP
+
 # Docs-mode reports. A documented signature that names an undocumented type has
 # nothing to resolve that name to in the C++ reference; the reference report
 # must name it (and the documented entity that refers to it), and must stay
@@ -271,6 +313,9 @@ collect() {
     echo
     echo "### APIARY_PICKLE naming functions that are not there (refused)"
     collect_path "${WORK}/pickle_unresolved.hpp"
+    echo
+    echo "### APIARY_TRAMPOLINE where it cannot work (refused)"
+    collect_path "${WORK}/trampoline_invalid.hpp"
     echo
     echo "### a check silenced"
     collect qualifiers.hpp --diagnostic=moved-from-self=ignored

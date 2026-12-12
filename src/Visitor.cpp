@@ -19,6 +19,7 @@
 #include "TypeTranslator.hpp"
 #include "clang/AST/ASTConcept.h"
 #include "clang/AST/Attr.h"
+#include "clang/AST/CXXInheritance.h"
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclCXX.h"
 #include "clang/AST/DeclTemplate.h"
@@ -1415,6 +1416,46 @@ std::optional<BoundPickle> Visitor::resolve_pickle(clang::CXXRecordDecl const *d
     return out;
 }
 
+void Visitor::check_trampoline_abstract(clang::CXXRecordDecl const *decl, BoundClass const &cls) const {
+    if (std::none_of(cls.directives.begin(), cls.directives.end(), [](Directive const &d) { return d.name == "trampoline"; })) {
+        return;
+    }
+    std::vector<std::string> unexposed;
+    auto                     consider = [&](clang::CXXMethodDecl const *m) {
+        if (m->isPureVirtual() && !has_any_pybind_annotation(m)) {
+            unexposed.push_back(m->getQualifiedNameAsString());
+        }
+    };
+    if (decl->isDependentContext()) {
+        // A class template's bases may not be known until it is instantiated:
+        // its own pure virtuals are what can be checked here.
+        for (clang::CXXMethodDecl const *m : decl->methods()) {
+            consider(m);
+        }
+    } else {
+        clang::CXXFinalOverriderMap overriders;
+        decl->getFinalOverriders(overriders);
+        for (auto const &[method, by_subobject] : overriders) {
+            for (auto const &[subobject, list] : by_subobject) {
+                for (clang::UniqueVirtualMethod const &u : list) {
+                    consider(u.Method);
+                }
+            }
+        }
+    }
+    if (unexposed.empty()) {
+        return;
+    }
+    std::string names;
+    for (std::string const &n : unexposed) {
+        names += (names.empty() ? "'" : ", '") + n + "'";
+    }
+    diag::report("trampoline-abstract", cls.location,
+                 "APIARY_TRAMPOLINE on '" + cls.qualified_name + "': the pure virtual " + names + (unexposed.size() == 1 ? " is" : " are") +
+                     " not exposed, so a Python subclass cannot implement " + (unexposed.size() == 1 ? "it" : "them") +
+                     " and the trampoline would stay abstract. Expose " + (unexposed.size() == 1 ? "it." : "them."));
+}
+
 bool Visitor::TraverseCXXRecordDecl(clang::CXXRecordDecl *decl) {
     // Skip implicit/injected duplicates; they re-trigger every annotation
     // on the canonical decl and would double-count.
@@ -1489,6 +1530,7 @@ bool Visitor::TraverseCXXRecordDecl(clang::CXXRecordDecl *decl) {
     cls.instantiations       = collect_instantiations(decl, _context, cls.directives, cls.template_param_names, _error_count);
     if (!_docs_mode) {
         cls.pickle = resolve_pickle(decl, cls);
+        check_trampoline_abstract(decl, cls);
     }
 
     BoundClass *parent = current_class();

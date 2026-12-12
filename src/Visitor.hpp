@@ -173,6 +173,12 @@ class Visitor : public clang::RecursiveASTVisitor<Visitor> {
     /// @param cls Its IR, with its directives and location filled.
     /// @return The resolved pickle, or empty when the class has none or it failed.
     std::optional<BoundPickle> resolve_pickle(clang::CXXRecordDecl const *decl, BoundClass const &cls);
+
+    /// @brief Report ``trampoline-abstract`` for an APIARY_TRAMPOLINE class with
+    /// a pure virtual method Python cannot see, so cannot implement.
+    /// @param decl The class.
+    /// @param cls Its IR, with its directives and location filled.
+    void check_trampoline_abstract(clang::CXXRecordDecl const *decl, BoundClass const &cls) const;
     // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method)
     /// @brief Visit a C++20 concept declaration (docs mode only).
     /// @param decl The concept declaration being visited.

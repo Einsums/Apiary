@@ -51,6 +51,9 @@ std::vector<Check> &registry() {
         // An error: the module this would generate does not import.
         {"duplicate-python-name", Severity::Error,
          "two entities that bind under one Python name in one scope; the module would not import"},
+        {"invalid-trampoline", Severity::Error, "APIARY_TRAMPOLINE on a class that cannot have one; the class is bound without it"},
+        {"trampoline-abstract", Severity::Error,
+         "APIARY_TRAMPOLINE on an abstract class with a pure virtual method that is not exposed, which Python cannot implement"},
         {"unresolved-pickle", Severity::Error, "APIARY_PICKLE names functions that are not there; the class does not pickle"},
         {"unsupported-opaque", Severity::Error,
          "APIARY_OPAQUE on an alias of a type other than std::vector, std::map or std::unordered_map; it is not bound"},

@@ -442,6 +442,13 @@ struct BoundClass : BoundEntityCommon {
     std::vector<BoundProperty> properties;
     /// APIARY_PICKLE, resolved; empty when the class does not pickle.
     std::optional<BoundPickle> pickle;
+    /// Bound with py::smart_holder under pybind11: an APIARY_TRAMPOLINE class
+    /// and every bound class in its hierarchy (prepare_trampolines).
+    bool smart_holder = false;
+    /// For an APIARY_TRAMPOLINE class, the exposed virtual methods it inherits
+    /// from bound bases that are not class templates and does not override
+    /// itself; its trampoline overrides them along with its own.
+    std::vector<BoundMethod> inherited_virtuals;
 };
 
 /// @brief A bound free function.

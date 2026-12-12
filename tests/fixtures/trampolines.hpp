@@ -1,0 +1,117 @@
+//----------------------------------------------------------------------------------------------
+// Copyright (c) The Einsums Developers. All rights reserved.
+// Licensed under the MIT License. See LICENSE.txt in the project root for license information.
+//----------------------------------------------------------------------------------------------
+
+// APIARY_TRAMPOLINE. Exercises: an abstract class with a pure, an ordinary and
+// a noexcept virtual, called from C++; a bound subclass without a trampoline,
+// which shares the hierarchy's holder; a trampolined grandchild that inherits
+// virtuals through it; a holder that keeps Python objects alive from C++; and
+// a class template.
+
+#pragma once
+
+#include <apiary/Annotations.hpp>
+
+// The golden suites parse with -nostdinc++; the runtime check compiles against
+// the real library.
+#if __has_include(<string>)
+#    include <memory>
+#    include <string>
+#    include <utility>
+#    include <vector>
+#else
+namespace std {
+using size_t = decltype(sizeof 0);
+class string {
+  public:
+    string(char const *);
+    string &operator+=(string const &);
+};
+template <typename T>
+class shared_ptr {
+  public:
+    T *operator->() const;
+};
+template <typename T>
+class vector {
+  public:
+    void     push_back(T const &);
+    size_t   size() const;
+    T const &operator[](size_t) const;
+};
+} // namespace std
+#endif
+
+namespace einsums::fixture {
+
+struct APIARY_EXPOSE APIARY_TRAMPOLINE Creature {
+    APIARY_EXPOSE Creature() : eaten(0) {}
+    virtual ~Creature() = default;
+
+    APIARY_EXPOSE virtual std::string sound() const = 0;
+    APIARY_EXPOSE virtual int legs() const { return 4; }
+    APIARY_EXPOSE virtual void feed(int grams) { eaten += grams; }
+    APIARY_EXPOSE virtual int tag() const noexcept { return 7; }
+
+    APIARY_EXPOSE int eaten;
+};
+
+/// What a creature says, asked from C++.
+APIARY_EXPOSE inline std::string describe(Creature const &c) { return c.sound(); }
+
+/// Its legs, asked from C++.
+APIARY_EXPOSE inline int count_legs(Creature const &c) { return c.legs() + c.tag() - c.tag(); }
+
+/// Feed it twice from C++; what it has eaten.
+APIARY_EXPOSE inline int feed_twice(Creature &c, int grams) {
+    c.feed(grams);
+    c.feed(grams);
+    return c.eaten;
+}
+
+struct APIARY_EXPOSE Hound : Creature {
+    APIARY_EXPOSE Hound() = default;
+
+    APIARY_EXPOSE std::string sound() const override { return "woof"; }
+};
+
+struct APIARY_EXPOSE APIARY_TRAMPOLINE Pup : Hound {
+    APIARY_EXPOSE Pup() = default;
+
+    APIARY_EXPOSE virtual std::string toy() const { return "ball"; }
+};
+
+/// Its toy, asked from C++.
+APIARY_EXPOSE inline std::string favourite(Pup const &p) { return p.toy(); }
+
+/// Keeps creatures, so C++ holds them after Python lets go.
+struct APIARY_EXPOSE Kennel {
+    APIARY_EXPOSE Kennel() = default;
+
+    APIARY_EXPOSE void admit(std::shared_ptr<Creature> c) { residents.push_back(c); }
+
+    /// Every resident's sound, in order.
+    APIARY_EXPOSE std::string chorus() const {
+        std::string out("");
+        for (std::size_t i = 0; i < residents.size(); ++i) {
+            out += residents[i]->sound();
+        }
+        return out;
+    }
+
+    std::vector<std::shared_ptr<Creature>> residents;
+};
+
+template <typename T>
+struct APIARY_EXPOSE APIARY_TRAMPOLINE APIARY_INSTANTIATE(Dial, T(int, double)) Dial {
+    APIARY_EXPOSE Dial() = default;
+    virtual ~Dial() = default;
+
+    APIARY_EXPOSE virtual T read(T scale) const { return scale; }
+};
+
+/// A double dial's reading at scale 2, asked from C++.
+APIARY_EXPOSE inline double sample(Dial<double> const &g) { return g.read(2.0); }
+
+} // namespace einsums::fixture

@@ -105,6 +105,18 @@ void escape_python_keywords(Module &module_);
 /// @param module_ The module to check.
 void report_name_collisions(Module const &module_);
 
+/// @brief Work out what APIARY_TRAMPOLINE classes need before either emitter runs.
+///
+/// Each one's inherited_virtuals, and the classes held by py::smart_holder:
+/// every bound class connected to one by inheritance, since pybind11 refuses a
+/// hierarchy that mixes it with the default std::unique_ptr holder. Reports
+/// ``invalid-trampoline`` for a final class, one with nothing to override, or
+/// a holder that cannot be had (an APIARY_HOLDER on the class, or
+/// std::unique_ptr anywhere in its hierarchy).
+///
+/// @param module_ The module to update in place.
+void prepare_trampolines(Module &module_);
+
 /// @brief One C++ parameter after a template parameter pack has been expanded.
 struct ExpandedParam {
     /// Concrete parameter type, with the pack's template parameter substituted.
