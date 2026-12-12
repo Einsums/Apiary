@@ -44,12 +44,9 @@ class Transform:
                 """Three levels deep, so each enclosing block names its class object apart."""
                 def __init__(self) -> None: ...
 
-
-
     class Item:
         weight: int
         def __init__(self) -> None: ...
-
 
 class Basket:
     def __init__(self) -> None: ...
@@ -57,7 +54,6 @@ class Basket:
         """The same name as Transform::Item, in another class."""
         price: float
         def __init__(self) -> None: ...
-
 
 class Visible:
     """Exposed although its parent is not: it binds at module scope."""

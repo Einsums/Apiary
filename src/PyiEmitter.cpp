@@ -1806,7 +1806,9 @@ void emit_class_body(std::ostringstream &os, BoundClass const &cls, ClassEmissio
         }
         std::ostringstream nested;
         emit_class(nested, n, names);
-        // Indent each line by 4 spaces to nest under the parent class.
+        // Indent each line by 4 spaces to nest under the parent class. The
+        // nested class's closing blank line stays; the parent's own closing
+        // (emit_class) merges it with its own.
         std::string const text = nested.str();
         std::size_t       pos  = 0;
         while (pos < text.size()) {
@@ -1830,6 +1832,18 @@ void emit_class_body(std::ostringstream &os, BoundClass const &cls, ClassEmissio
     if (!wrote_anything) {
         os << "    ...\n";
     }
+}
+
+// Write a class body followed by exactly one blank line. A body that ends
+// in a block of its own (a nested class or enum) already closes with one,
+// and adding the class's would leave a run of blank lines at each level.
+template <typename Body>
+void close_block(std::ostringstream &os, Body &&body) {
+    std::ostringstream buf;
+    body(buf);
+    std::string text = buf.str();
+    text.erase(text.find_last_not_of('\n') + 1);
+    os << text << "\n\n";
 }
 
 // NOLINTNEXTLINE(misc-no-recursion)
@@ -1898,8 +1912,7 @@ void emit_class(std::ostringstream &os, BoundClass const &cls, NameMap const &na
         ce.py_name = py_name_for(cls);
         os << "class " << ce.py_name << bases_clause(ce) << ":\n";
         emit_docstring(os, cls.doc, "    ");
-        emit_class_body(os, cls, ce, names);
-        os << "\n";
+        close_block(os, [&](std::ostringstream &body) { emit_class_body(body, cls, ce, names); });
         return;
     }
 
@@ -1915,8 +1928,7 @@ void emit_class(std::ostringstream &os, BoundClass const &cls, NameMap const &na
         ce.concrete_scope = cls.qualified_name + "<" + inst.type_args + ">::";
         os << "class " << ce.py_name << bases_clause(ce) << ":\n";
         emit_docstring(os, cls.doc, "    ");
-        emit_class_body(os, cls, ce, names);
-        os << "\n";
+        close_block(os, [&](std::ostringstream &body) { emit_class_body(body, cls, ce, names); });
     }
 }
 
