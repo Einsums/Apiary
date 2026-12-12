@@ -76,6 +76,10 @@ struct BoundEntityCommon {
     /// emitter uses this to decide which `<module>.pyi` file an
     /// entity belongs to (e.g. einsums.linalg, einsums.graph).
     std::optional<std::string> submodule;
+    /// Set when the entity is deprecated, by ``[[deprecated]]`` or a Doxygen
+    /// ``@deprecated``: the attribute's message, else the tag's note, either
+    /// of which may be empty. deprecation_message() gives the text a user sees.
+    std::optional<std::string> deprecated;
 };
 
 /// @brief A single function parameter.
@@ -631,5 +635,11 @@ struct EntityCounts {
 /// @param module_ The IR module to count.
 /// @return The totals.
 EntityCounts count_entities(Module const &module_);
+
+/// @brief The text a deprecated entity's stub decorator and runtime warning
+///        both carry: its message, or ``"<name> is deprecated."`` without one.
+/// @param e A deprecated entity (``e.deprecated`` is set).
+/// @return The message.
+std::string deprecation_message(BoundEntityCommon const &e);
 
 } // namespace apiary

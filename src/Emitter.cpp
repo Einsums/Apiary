@@ -7,6 +7,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
+#include <cstdio>
 #include <map>
 #include <optional>
 #include <set>
@@ -541,8 +543,24 @@ std::string per_element_policy_lambda(std::string const &self_type, std::vector<
 // `per_element_policy` says the policy was already applied inside the bound
 // lambda (see needs_per_element_policy), where it belongs, so it is not
 // repeated on the def: there it would only describe the tuple.
+// The call guard that warns of a deprecated entity: a type of its own per
+// message, named for a hash of it, so that every TU of a sharded module can
+// define the module's guards (emit_deprecation_guards) and each call site can
+// name its own without a table shared between them.
+std::string deprecation_guard(std::string const &message) {
+    std::uint64_t hash = 14695981039346656037ULL; // FNV-1a
+    for (unsigned char const c : message) {
+        hash = (hash ^ c) * 1099511628211ULL;
+    }
+    char buf[17];
+    std::snprintf(buf, sizeof buf, "%016llx", static_cast<unsigned long long>(hash));
+    return std::string{"apiary_deprecated::w"} + buf;
+}
+
+// `deprecated_by` is the entity whose deprecation the call warns of, when it is
+// not `e` itself: a constructor of a deprecated class.
 void emit_function_arg_modifiers(llvm::raw_string_ostream &os, BoundEntityCommon const &e, Backend const &b,
-                                 bool per_element_policy = false) {
+                                 bool per_element_policy = false, BoundEntityCommon const *deprecated_by = nullptr) {
     DirectiveView const v(e.directives);
     if (auto const *d = v.first("rvp"); d != nullptr && !d->args.empty() && !per_element_policy) {
         os << ", " << b.rvp_prefix << d->args.front();
@@ -552,8 +570,28 @@ void emit_function_arg_modifiers(llvm::raw_string_ostream &os, BoundEntityCommon
             os << ", " << b.ns << "::keep_alive<" << d->args[0] << ", " << d->args[1] << ">()";
         }
     }
+    // One call_guard holds every guard, and the warning needs the GIL, so it
+    // must be constructed before the guard that releases it. pybind11
+    // constructs a call_guard's types first to last; nanobind's holds them in
+    // a tuple that derives from the tuple of the rest, so last to first.
+    std::vector<std::string> guards;
+    if (e.deprecated) {
+        guards.push_back(deprecation_guard(deprecation_message(e)));
+    } else if (deprecated_by != nullptr && deprecated_by->deprecated) {
+        guards.push_back(deprecation_guard(deprecation_message(*deprecated_by)));
+    }
     if (v.has("release_gil")) {
-        os << ", " << b.ns << "::call_guard<" << b.ns << "::gil_scoped_release>()";
+        guards.push_back(b.ns + "::gil_scoped_release");
+    }
+    if (b.is_nanobind()) {
+        std::reverse(guards.begin(), guards.end());
+    }
+    if (!guards.empty()) {
+        os << ", " << b.ns << "::call_guard<";
+        for (std::size_t i = 0; i < guards.size(); ++i) {
+            os << (i != 0 ? ", " : "") << guards[i];
+        }
+        os << ">()";
     }
 }
 
@@ -1766,7 +1804,7 @@ void emit_class_body(llvm::raw_string_ostream &os, BoundClass const &cls, std::s
         }
         os << ">()";
         emit_param_args(os, expanded_params, b);
-        emit_function_arg_modifiers(os, ctor, b);
+        emit_function_arg_modifiers(os, ctor, b, false, &cls);
         emit_doc_arg(os, ctor);
         os << ")\n";
     }
@@ -2365,11 +2403,11 @@ std::optional<ResolvedCall> resolve_call(BoundFunction const &f, BoundInstantiat
  *
  * @return False, having emitted nothing, when the set is not one the dispatcher can take: a
  *         parameter pack, a return by pointer or reference, a call modifier (return policy,
- *         keep-alive, released GIL), or instantiations its class-typed parameters cannot tell apart.
+ *         keep-alive, released GIL, deprecation warning), or instantiations its class-typed parameters cannot tell apart.
  */
 bool emit_fast_dispatch(llvm::raw_string_ostream &os, BoundFunction const &f, std::vector<BoundInstantiation const *> const &group,
                         Backend const &b, std::string const &mod_var, std::set<std::string> const &shared_names) {
-    if (b.is_nanobind() || group.size() < 4 || has_directive(f, "no_fast_dispatch") || has_directive(f, "release_gil") ||
+    if (b.is_nanobind() || group.size() < 4 || f.deprecated || has_directive(f, "no_fast_dispatch") || has_directive(f, "release_gil") ||
         has_directive(f, "keep_alive") || has_directive(f, "rvp") ||
         shared_names.count(submodule_path_for(f) + "/" + group.front()->py_name) != 0) {
         return false;
@@ -3040,6 +3078,81 @@ struct arg {
 
 )apiary";
 
+// NOLINTNEXTLINE(misc-no-recursion)
+void collect_deprecations(BoundClass const &cls, std::set<std::string> &out) {
+    if (cls.deprecated) {
+        out.insert(deprecation_message(cls));
+    }
+    for (auto const &m : cls.methods) {
+        if (m.deprecated) {
+            out.insert(deprecation_message(m));
+        }
+    }
+    for (auto const &c : cls.ctors) {
+        if (c.deprecated) {
+            out.insert(deprecation_message(c));
+        }
+    }
+    for (auto const &n : cls.nested_classes) {
+        collect_deprecations(n, out);
+    }
+}
+
+// The messages of a module's deprecated functions, methods, constructors and
+// classes, each once.
+std::set<std::string> module_deprecations(Module const &module_) {
+    std::set<std::string> messages;
+    for (auto const &f : module_.functions) {
+        if (f.deprecated) {
+            messages.insert(deprecation_message(f));
+        }
+    }
+    for (auto const &c : module_.classes) {
+        collect_deprecations(c, messages);
+    }
+    return messages;
+}
+
+// Binding a deprecated entity names it, so the compiler's own deprecation
+// warning is off in a TU that binds one: calling it is the bindings' job.
+// It goes before every include, since a use the binding library makes in its
+// own headers (constructing through py::init) is reported at the header's
+// line, and the warning state there is what counts.
+void emit_deprecation_silencer(llvm::raw_string_ostream &os, Module const &module_) {
+    if (module_deprecations(module_).empty()) {
+        return;
+    }
+    os << "#if defined(__GNUC__) || defined(__clang__)\n"
+       << "#    pragma GCC diagnostic ignored \"-Wdeprecated-declarations\"\n"
+       << "#elif defined(_MSC_VER)\n"
+       << "#    pragma warning(disable : 4996)\n"
+       << "#endif\n\n";
+}
+
+// The call guards a module's deprecated functions, methods and constructors
+// name (deprecation_guard), each warning with its message when constructed,
+// before the call. A filter that turns the warning into an error makes the
+// guard throw, and the call raises it instead of running.
+void emit_deprecation_guards(llvm::raw_string_ostream &os, Module const &module_, Backend const &b) {
+    std::set<std::string> const messages = module_deprecations(module_);
+    if (messages.empty()) {
+        return;
+    }
+    os << "namespace apiary_deprecated {\n\n"
+       << "inline void warn(char const *message) {\n"
+       << "    if (PyErr_WarnEx(PyExc_DeprecationWarning, message, 1) != 0) {\n"
+       << "        throw " << (b.is_nanobind() ? "nb::python_error()" : "py::error_already_set()") << ";\n"
+       << "    }\n"
+       << "}\n\n";
+    for (std::string const &message : messages) {
+        std::string const name = deprecation_guard(message).substr(std::string{"apiary_deprecated::"}.size());
+        os << "struct " << name << " {\n"
+           << "    " << name << "() { warn(" << as_cpp_doc(message) << "); }\n"
+           << "};\n";
+    }
+    os << "\n} // namespace apiary_deprecated\n\n";
+}
+
 void emit_includes_and_ns(llvm::raw_string_ostream &os, EmitOptions const &opts, Backend const &b) {
     for (auto const &inc : opts.source_includes) {
         os << "#include \"" << inc << "\"\n";
@@ -3111,7 +3224,9 @@ std::string emit(Module const &module_, EmitOptions const &opts) {
     // Source headers the bindings refer to, the backend headers, and the
     // ``namespace py = ...;`` alias.
     Backend const b = make_backend(opts.target);
+    emit_deprecation_silencer(os, module_);
     emit_includes_and_ns(os, opts, b);
+    emit_deprecation_guards(os, module_, b);
 
     // We deliberately do NOT emit ``template class Class<args>;`` here.
     // Explicit instantiation in the codegen TU duplicates the one already
@@ -3586,7 +3701,9 @@ std::vector<ShardFile> emit_shards(Module const &module_, EmitOptions const &opt
            << "// Shard " << k << " of " << shards.size() << " for module bindings. Split to keep each\n"
            << "// translation unit small enough to compile without exhausting memory.\n\n";
 
+        emit_deprecation_silencer(os, module_);
         emit_includes_and_ns(os, opts, b);
+        emit_deprecation_guards(os, module_, b);
 
         // Shard 0 owns the dispatcher, so it forward-declares every shard
         // function (each defined in its sibling TU) and calls them in order.

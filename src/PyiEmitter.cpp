@@ -772,9 +772,10 @@ void emit_signature(std::ostringstream &os, std::vector<PyParam> const &params, 
 // function that binds the same Python name: two C++ overloads of one
 // free function are two BoundFunctions.
 struct RenderedFunction {
-    std::string py_name;
-    std::string signature; // "(arg: T, ...) -> Ret"
-    std::string doc;
+    std::string                py_name;
+    std::string                signature; // "(arg: T, ...) -> Ret"
+    std::string                doc;
+    std::optional<std::string> deprecated; // the message, when deprecated
 };
 
 std::vector<RenderedFunction> render_function(BoundFunction const &f, NameMap const &names);
@@ -986,6 +987,36 @@ void emit_overload_decorator(std::ostringstream &os) {
     os << "@overload\n";
 }
 
+// A Python string literal holding `text`.
+std::string py_string_literal(std::string const &text) {
+    std::string out = "\"";
+    for (char const c : text) {
+        switch (c) {
+        case '\\':
+            out += "\\\\";
+            break;
+        case '"':
+            out += "\\\"";
+            break;
+        case '\n':
+            out += "\\n";
+            break;
+        default:
+            out += c;
+        }
+    }
+    return out + "\"";
+}
+
+// PEP 702's ``@deprecated``, which type checkers report at each use; the
+// binding warns at runtime with the same message (Emitter's call guards).
+// It goes last, under @overload or @staticmethod, as typeshed writes it.
+void emit_deprecated_decorator(std::ostringstream &os, BoundEntityCommon const &e, std::string const &indent) {
+    if (e.deprecated) {
+        os << indent << "@deprecated(" << py_string_literal(deprecation_message(e)) << ")\n";
+    }
+}
+
 std::vector<RenderedFunction> render_function(BoundFunction const &f, NameMap const &names) {
     if (is_hidden(f)) {
         return {};
@@ -1144,7 +1175,8 @@ std::vector<RenderedFunction> render_function(BoundFunction const &f, NameMap co
     std::vector<RenderedFunction> out;
     out.reserve(entries.size());
     for (auto &e : entries) {
-        out.push_back({std::move(e.py_name), std::move(e.signature), f.doc});
+        out.push_back({std::move(e.py_name), std::move(e.signature), f.doc,
+                       f.deprecated ? std::optional<std::string>{deprecation_message(f)} : std::nullopt});
     }
     return out;
 }
@@ -1175,6 +1207,9 @@ void emit_functions(std::ostringstream &os, std::vector<RenderedFunction> const 
         for (RenderedFunction const *e : group) {
             if (group.size() > 1) {
                 emit_overload_decorator(os);
+            }
+            if (e->deprecated) {
+                os << "@deprecated(" << py_string_literal(*e->deprecated) << ")\n";
             }
             if (e->doc.empty()) {
                 os << "def " << e->py_name << e->signature << ": ...\n";
@@ -1560,6 +1595,7 @@ void emit_class_body(std::ostringstream &os, BoundClass const &cls, ClassEmissio
         if (has_multiple_ctors) {
             os << "    @overload\n";
         }
+        emit_deprecated_decorator(os, ctor, "    ");
         os << "    def __init__";
         emit_method_signature(os, ctor, names, ce, /*is_init=*/true);
         if (ctor.doc.empty()) {
@@ -1788,6 +1824,7 @@ void emit_class_body(std::ostringstream &os, BoundClass const &cls, ClassEmissio
             if (e.method->is_static) {
                 os << "    @staticmethod\n";
             }
+            emit_deprecated_decorator(os, *e.method, "    ");
             os << "    def " << py << e.signature;
             if (e.method->doc.empty()) {
                 os << ": ...\n";
@@ -1864,6 +1901,7 @@ void emit_class(std::ostringstream &os, BoundClass const &cls, NameMap const &na
     // Exception classes (registered via py::register_exception): emit
     // as a Python Exception subclass. We don't try to bind methods.
     if (has_directive(cls.directives, "exception")) {
+        emit_deprecated_decorator(os, cls, "");
         os << "class " << py_name_for(cls) << "(Exception): ...\n\n";
         return;
     }
@@ -1910,6 +1948,7 @@ void emit_class(std::ostringstream &os, BoundClass const &cls, NameMap const &na
     if (!cls.is_template) {
         ClassEmission ce;
         ce.py_name = py_name_for(cls);
+        emit_deprecated_decorator(os, cls, "");
         os << "class " << ce.py_name << bases_clause(ce) << ":\n";
         emit_docstring(os, cls.doc, "    ");
         close_block(os, [&](std::ostringstream &body) { emit_class_body(body, cls, ce, names); });
@@ -1926,6 +1965,7 @@ void emit_class(std::ostringstream &os, BoundClass const &cls, NameMap const &na
         ce.tparam_values  = split_targs(inst.type_args);
         ce.template_scope = cls.qualified_name + "::";
         ce.concrete_scope = cls.qualified_name + "<" + inst.type_args + ">::";
+        emit_deprecated_decorator(os, cls, "");
         os << "class " << ce.py_name << bases_clause(ce) << ":\n";
         emit_docstring(os, cls.doc, "    ");
         close_block(os, [&](std::ostringstream &body) { emit_class_body(body, cls, ce, names); });
@@ -1958,6 +1998,7 @@ std::string emit_pyi(Module const &module_, PyiOptions const &opts) {
     os << "\n";
     os << "from __future__ import annotations\n";
     os << "from typing import Any, ClassVar, Literal, overload\n";
+    os << "from typing_extensions import deprecated\n";
     os << "from collections.abc import Callable\n";
     os << "import enum\n";
     os << "import numpy\n";

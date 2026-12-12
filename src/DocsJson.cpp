@@ -77,17 +77,27 @@ Value json_doc_structured(std::string const &raw) {
 // Structured availability for an entity, parsed from the same raw doc as
 // doc_structured: { since, deprecated, deprecated_note }. The renderer turns
 // this into ``.. versionadded::`` / ``.. deprecated::`` directives, so the
-// C++ and Python frontends drive identical badges.
-Value json_availability(std::string const &raw) {
-    DocComment const dc = parse_doc_comment(raw);
+// C++ and Python frontends drive identical badges. An entity's own
+// ``deprecated`` (set by ``[[deprecated]]`` as well as by the tag) decides
+// whether it is deprecated, and its message is the note.
+Value json_availability(BoundEntityCommon const &e) {
+    DocComment const   dc   = parse_doc_comment(e.doc);
+    std::string const &note = e.deprecated ? *e.deprecated : dc.deprecated_note;
     return Object{
         {"since", dc.since.empty() ? Value(nullptr) : Value(dc.since)},
-        {"deprecated", dc.deprecated},
+        {"deprecated", e.deprecated.has_value() || dc.deprecated},
         // Doxygen's @deprecated carries no standard version, so the C++ frontend
         // leaves this null; the Python frontend fills it from ``.. deprecated:: <v>``.
         {"deprecated_since", Value(nullptr)},
-        {"deprecated_note", dc.deprecated_note.empty() ? Value(nullptr) : Value(dc.deprecated_note)},
+        {"deprecated_note", note.empty() ? Value(nullptr) : Value(note)},
     };
+}
+
+// A property has no declaration of its own; its accessors' docs speak for it.
+Value json_availability(std::string const &raw) {
+    BoundEntityCommon e;
+    e.doc = raw;
+    return json_availability(e);
 }
 
 Value opt_string(std::optional<std::string> const &s) {
@@ -206,7 +216,7 @@ Value json_method(BoundMethod const &m) {
         {"qualified_name", m.qualified_name},
         {"doc", m.doc},
         {"doc_structured", json_doc_structured(m.doc)},
-        {"availability", json_availability(m.doc)},
+        {"availability", json_availability(m)},
         {"location", json_location(m.location)},
         {"submodule", opt_string(m.submodule)},
         {"return_type", m.return_type},
@@ -253,7 +263,7 @@ Value json_field(BoundField const &f) {
         {"is_static", f.is_static},
         {"is_constexpr", f.is_constexpr},
         {"doc_structured", json_doc_structured(f.doc)},
-        {"availability", json_availability(f.doc)},
+        {"availability", json_availability(f)},
         {"directives", json_directives(f.directives)},
     };
 }
@@ -277,7 +287,7 @@ Value json_enum(BoundEnum const &e) {
         {"qualified_name", e.qualified_name},
         {"doc", e.doc},
         {"doc_structured", json_doc_structured(e.doc)},
-        {"availability", json_availability(e.doc)},
+        {"availability", json_availability(e)},
         {"location", json_location(e.location)},
         {"submodule", opt_string(e.submodule)},
         {"is_scoped", e.is_scoped},
@@ -484,7 +494,7 @@ Value json_class(BoundClass const &c) {
         {"qualified_name", c.qualified_name},
         {"doc", c.doc},
         {"doc_structured", json_doc_structured(c.doc)},
-        {"availability", json_availability(c.doc)},
+        {"availability", json_availability(c)},
         {"location", json_location(c.location)},
         {"submodule", opt_string(c.submodule)},
         {"is_template", c.is_template},
@@ -515,7 +525,7 @@ Value json_function(BoundFunction const &f) {
         {"qualified_name", f.qualified_name},
         {"doc", f.doc},
         {"doc_structured", json_doc_structured(f.doc)},
-        {"availability", json_availability(f.doc)},
+        {"availability", json_availability(f)},
         {"location", json_location(f.location)},
         {"submodule", opt_string(f.submodule)},
         {"return_type", f.return_type},
@@ -586,7 +596,7 @@ Value json_variable(BoundVariable const &v) {
         {"qualified_name", v.qualified_name},
         {"doc", v.doc},
         {"doc_structured", json_doc_structured(v.doc)},
-        {"availability", json_availability(v.doc)},
+        {"availability", json_availability(v)},
         {"location", json_location(v.location)},
         {"submodule", opt_string(v.submodule)},
         {"type", v.type},
@@ -697,7 +707,7 @@ std::string emit_docs_json(Module const &module_, std::string const &module_name
             {"qualified_name", t.qualified_name},
             {"doc", t.doc},
             {"doc_structured", json_doc_structured(t.doc)},
-            {"availability", json_availability(t.doc)},
+            {"availability", json_availability(t)},
             {"location", json_location(t.location)},
             {"underlying_type", t.underlying_type},
             {"template_params", json_string_list(t.template_param_names)},
@@ -714,7 +724,7 @@ std::string emit_docs_json(Module const &module_, std::string const &module_name
             {"qualified_name", c.qualified_name},
             {"doc", c.doc},
             {"doc_structured", json_doc_structured(c.doc)},
-            {"availability", json_availability(c.doc)},
+            {"availability", json_availability(c)},
             {"location", json_location(c.location)},
             {"template_params", json_string_list(c.template_param_names)},
             {"template_param_decls", json_template_param_decls(c.template_param_decls)},
@@ -729,7 +739,7 @@ std::string emit_docs_json(Module const &module_, std::string const &module_name
             {"qualified_name", m.qualified_name},
             {"doc", m.doc},
             {"doc_structured", json_doc_structured(m.doc)},
-            {"availability", json_availability(m.doc)},
+            {"availability", json_availability(m)},
             {"location", json_location(m.location)},
             {"is_function_like", m.is_function_like},
             {"params", json_string_list(m.params)},

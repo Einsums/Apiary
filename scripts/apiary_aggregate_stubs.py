@@ -58,6 +58,7 @@ SHARED_HEADER = """\
 
 from __future__ import annotations
 from typing import Any, ClassVar, Literal, overload
+from typing_extensions import deprecated
 from collections.abc import Callable
 import enum
 import numpy

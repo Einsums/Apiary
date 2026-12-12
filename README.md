@@ -156,6 +156,16 @@ Doxygen comments (`///` or `/** */`) above an exposed declaration become
 the Python docstring automatically. Override explicitly with
 `APIARY_DOC("text")`.
 
+### Deprecation
+
+An exposed function, method, constructor or class marked `[[deprecated("message")]]`, or documented with a Doxygen `@deprecated note`, is deprecated in Python too.
+Its stub carries PEP 702's `@deprecated("message")`, which type checkers report at each use, and calling it issues a `DeprecationWarning` with the same message, pointing at the caller.
+A deprecated class warns when constructed.
+The attribute's message wins over the Doxygen note; with neither, the message is "`<name>` is deprecated.".
+A warning filter set to `error` makes the call raise instead of running.
+The generated code turns off the compiler's own deprecation warning, since binding a deprecated entity has to name it.
+Fields, properties and enum members are not covered.
+
 ### Template instantiation
 
 Templated classes need an explicit instantiation directive — pybind11

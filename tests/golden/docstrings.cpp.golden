@@ -2,6 +2,12 @@
 //
 // Source IR contains 0 class(es), 7 function(s), 0 enum(s).
 
+#if defined(__GNUC__) || defined(__clang__)
+#    pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#elif defined(_MSC_VER)
+#    pragma warning(disable : 4996)
+#endif
+
 #include <pybind11/pybind11.h>
 #include <pybind11/complex.h>
 #include <pybind11/functional.h>
@@ -182,9 +188,26 @@ struct arg {
 #    pragma GCC visibility pop
 #endif
 
+namespace apiary_deprecated {
+
+inline void warn(char const *message) {
+    if (PyErr_WarnEx(PyExc_DeprecationWarning, message, 1) != 0) {
+        throw py::error_already_set();
+    }
+}
+
+struct we652da77cd4c4c17 {
+    we652da77cd4c4c17() { warn(R"einsums(Use ``rescale`` instead.)einsums"); }
+};
+struct w00d22c5b32f29640 {
+    w00d22c5b32f29640() { warn(R"einsums(bare_deprecated is deprecated.)einsums"); }
+};
+
+} // namespace apiary_deprecated
+
 PYBIND11_MODULE(fixture_docstrings, m) {
     m.def("every_section", static_cast<double (*)(double, double)>(&einsums::fixture::every_section), py::arg("value"), py::arg("factor"),
-          R"einsums(Every section at once.
+          py::call_guard<apiary_deprecated::we652da77cd4c4c17>(), R"einsums(Every section at once.
 
 A longer explanation that wraps across
 two source lines, to prove the extended summary survives the wrap.
@@ -227,7 +250,7 @@ x
 y
     The second one, which does have a description.)einsums");
     m.def("bare_deprecated", static_cast<double (*)(double)>(&einsums::fixture::bare_deprecated), py::arg("x"),
-          R"einsums(Deprecated with no migration note.
+          py::call_guard<apiary_deprecated::w00d22c5b32f29640>(), R"einsums(Deprecated with no migration note.
 
 The Warnings section still has to say something; an empty admonition is
 worse than none.

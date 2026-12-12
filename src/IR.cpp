@@ -202,6 +202,13 @@ void count_class(BoundClass const &cls, EntityCounts &out) {
 
 } // namespace
 
+std::string deprecation_message(BoundEntityCommon const &e) {
+    if (e.deprecated && !e.deprecated->empty()) {
+        return *e.deprecated;
+    }
+    return e.name + " is deprecated.";
+}
+
 EntityCounts count_entities(Module const &module_) {
     EntityCounts out;
     out.enums = module_.enums.size();

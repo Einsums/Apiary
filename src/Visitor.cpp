@@ -5,16 +5,17 @@
 
 #include "Visitor.hpp"
 
-#include "AnnotationParser.hpp"
-#include "ClangCompat.hpp"
-#include "DocExtractor.hpp"
-#include "InstantiateParser.hpp"
-#include "TypeTranslator.hpp"
 #include <algorithm>
 #include <cctype>
 #include <utility>
 #include <variant>
 
+#include "AnnotationParser.hpp"
+#include "ClangCompat.hpp"
+#include "DocComment.hpp"
+#include "DocExtractor.hpp"
+#include "InstantiateParser.hpp"
+#include "TypeTranslator.hpp"
 #include "clang/AST/ASTConcept.h"
 #include "clang/AST/Attr.h"
 #include "clang/AST/Decl.h"
@@ -1165,6 +1166,16 @@ void Visitor::fill_common(BoundEntityCommon &entity, clang::NamedDecl const *dec
     entity.directives     = parse_attached_directives(decl);
     entity.doc            = extract_doc(decl, _context);
     entity.location       = to_ir_location(decl->getLocation(), _context.getSourceManager());
+
+    // The attribute is what the compiler acts on, so its message wins over a
+    // Doxygen note that says the same thing in other words.
+    if (auto const *attr = decl->getAttr<clang::DeprecatedAttr>(); attr != nullptr) {
+        entity.deprecated = attr->getMessage().str();
+    } else if (entity.doc.find("deprecated") != std::string::npos) {
+        if (DocComment const parsed = parse_doc_comment(entity.doc); parsed.deprecated) {
+            entity.deprecated = parsed.deprecated_note;
+        }
+    }
 
     // Inherit the enclosing-namespace submodule path when the entity
     // doesn't carry its own ``module`` directive. Per-entity directives

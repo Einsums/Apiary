@@ -65,6 +65,7 @@ readonly CASES=(
     "fixture_braced_defaults|braced_defaults.hpp|braced_defaults.pyi.golden"
     "fixture_nested_enums|nested_enums.hpp|nested_enums.pyi.golden"
     "fixture_nested_classes|nested_classes.hpp|nested_classes.pyi.golden"
+    "fixture_deprecation|deprecation.hpp|deprecation.pyi.golden"
 )
 
 # Run the tool with --stub-output, writing the stub to $1. The .cpp output is
