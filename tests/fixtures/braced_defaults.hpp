@@ -14,10 +14,17 @@
 
 #include <apiary/Annotations.hpp>
 
-// Minimal stand-ins, as in std_types.hpp: the suite compiles fixtures with
-// -nostdinc++ so goldens do not depend on the host's standard library. A
-// default argument needs a complete type, so these are defined, not only
-// declared; std::initializer_list has the shape the compiler requires.
+// The golden suites parse with -nostdinc++, so goldens do not depend on the
+// host's standard library, and get minimal stand-ins as in std_types.hpp; the
+// compile check builds against the real library. A default argument needs a
+// complete type, so the stand-ins are defined, not only declared;
+// std::initializer_list has the shape the compiler requires.
+#if __has_include(<string>)
+#    include <initializer_list>
+#    include <optional>
+#    include <string>
+#    include <vector>
+#else
 namespace std {
 using size_t = decltype(sizeof 0);
 template <typename E>
@@ -44,6 +51,7 @@ class string {
     string() = default;
 };
 } // namespace std
+#endif
 
 namespace einsums::fixture {
 
