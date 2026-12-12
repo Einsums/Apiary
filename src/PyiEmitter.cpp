@@ -746,7 +746,9 @@ std::size_t first_required_after_optional(std::vector<PyParam> const &params) {
     return std::string::npos;
 }
 
-void emit_signature(std::ostringstream &os, std::vector<PyParam> const &params, std::string const &ret) {
+// `pos_only` (APIARY_POS_ONLY) closes the positional parameters with ``/``:
+// all of them, or those before a keyword-only one.
+void emit_signature(std::ostringstream &os, std::vector<PyParam> const &params, std::string const &ret, bool pos_only = false) {
     std::size_t const kw_only_from = first_required_after_optional(params);
     os << "(";
     for (std::size_t i = 0; i < params.size(); ++i) {
@@ -754,12 +756,15 @@ void emit_signature(std::ostringstream &os, std::vector<PyParam> const &params, 
             os << ", ";
         }
         if (i == kw_only_from) {
-            os << "*, ";
+            os << (pos_only ? "/, *, " : "*, ");
         }
         os << params[i].name << ": " << params[i].written_annotation();
         if (!params[i].default_value.empty()) {
             os << " = " << params[i].default_value;
         }
+    }
+    if (pos_only && !params.empty() && kw_only_from >= params.size()) {
+        os << ", /";
     }
     os << ") -> " << ret;
 }
@@ -987,6 +992,20 @@ void emit_overload_decorator(std::ostringstream &os) {
     os << "@overload\n";
 }
 
+// APIARY_SIGNATURE's text, given ``self`` when the callable has one.
+std::optional<std::string> signature_override(BoundEntityCommon const &e, bool has_self = false) {
+    for (auto const &d : e.directives) {
+        if (d.name == "signature" && !d.args.empty()) {
+            std::string const &sig = d.args.front();
+            if (!has_self || sig.empty() || sig.front() != '(') {
+                return sig;
+            }
+            return "(self" + std::string{sig.size() > 1 && sig[1] == ')' ? "" : ", "} + sig.substr(1);
+        }
+    }
+    return std::nullopt;
+}
+
 // A Python string literal holding `text`.
 std::string py_string_literal(std::string const &text) {
     std::string out = "\"";
@@ -1036,9 +1055,10 @@ std::vector<RenderedFunction> render_function(BoundFunction const &f, NameMap co
     };
     std::vector<Rendered> entries;
 
-    auto render_signature = [](std::vector<PyParam> const &params, std::string const &ret) {
+    bool const pos_only         = has_directive(f.directives, "pos_only");
+    auto       render_signature = [pos_only](std::vector<PyParam> const &params, std::string const &ret) {
         std::ostringstream s;
-        emit_signature(s, params, ret);
+        emit_signature(s, params, ret, pos_only);
         return s.str();
     };
 
@@ -1172,6 +1192,13 @@ std::vector<RenderedFunction> render_function(BoundFunction const &f, NameMap co
     // Use the function's docstring on every overload — pybind11 attaches
     // the same doc to each pybind11 overload, and pyright surfaces the
     // first match on hover. (Per-instantiation docs aren't tracked.)
+    // APIARY_SIGNATURE replaces every rendered signature; the copies collapse
+    // to one entry when written.
+    if (auto const override_sig = signature_override(f)) {
+        for (auto &e : entries) {
+            e.signature = *override_sig;
+        }
+    }
     std::vector<RenderedFunction> out;
     out.reserve(entries.size());
     for (auto &e : entries) {
@@ -1481,13 +1508,15 @@ void emit_method_signature(std::ostringstream &os, BoundMethod const &m, NameMap
                               : resolve_for_method(m.return_type.empty() ? std::string{"void"} : m.return_type, m.return_type_canonical);
 
     std::size_t const kw_only_from = first_required_after_optional(params);
+    // APIARY_POS_ONLY: ``/`` after the positional parameters (as in emit_signature).
+    bool const pos_only = has_directive(m.directives, "pos_only") && !params.empty();
     os << "(";
     for (std::size_t i = 0; i < params.size(); ++i) {
         if (i != 0) {
             os << ", ";
         }
         if (i == kw_only_from) {
-            os << "*, ";
+            os << (pos_only ? "/, *, " : "*, ");
         }
         if (params[i].annotation.empty()) {
             os << params[i].name; // bare ``self``
@@ -1510,6 +1539,9 @@ void emit_method_signature(std::ostringstream &os, BoundMethod const &m, NameMap
         // anything more exotic we fall back to ``int`` since pybind11's
         // typical variadic pattern is dim packs.
         os << "*" << pack_name << ": " << element_type;
+    }
+    if (pos_only && kw_only_from >= params.size() && !(m.has_variadic_pack && !m.params.empty())) {
+        os << ", /";
     }
     os << ") -> " << ret;
 }
@@ -1597,7 +1629,11 @@ void emit_class_body(std::ostringstream &os, BoundClass const &cls, ClassEmissio
         }
         emit_deprecated_decorator(os, ctor, "    ");
         os << "    def __init__";
-        emit_method_signature(os, ctor, names, ce, /*is_init=*/true);
+        if (auto const override_sig = signature_override(ctor, true)) {
+            os << *override_sig;
+        } else {
+            emit_method_signature(os, ctor, names, ce, /*is_init=*/true);
+        }
         if (ctor.doc.empty()) {
             os << ": ...\n";
         } else {
@@ -1649,8 +1685,9 @@ void emit_class_body(std::ostringstream &os, BoundClass const &cls, ClassEmissio
     // Repeats of an earlier (name, staticness, signature) are dropped:
     // overloads whose types collapse to the same Python types are one
     // signature in a stub.
-    auto emit_one_method = [&](BoundMethod const &m, std::string const &py, std::string const &signature) {
-        auto &group = method_entries[py];
+    auto emit_one_method = [&](BoundMethod const &m, std::string const &py, std::string const &rendered) {
+        std::string const signature = signature_override(m, !m.is_static).value_or(rendered);
+        auto             &group     = method_entries[py];
         if (group.empty()) {
             method_order.push_back(py);
         }

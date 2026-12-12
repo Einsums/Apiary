@@ -29,6 +29,7 @@ bool directive_takes_free_form_tail(llvm::StringRef name) {
         .Case("index_protocol_std", true)
         .Case("implicit_from", true)
         .Case("repr_from", true)
+        .Case("signature", true)
         .Case("template_kwargs", true)
         .Default(false);
 }

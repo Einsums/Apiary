@@ -301,6 +301,24 @@
 /// @param fn the function's name
 #define APIARY_REPR_FROM(fn) APIARY_DETAIL_ANNOTATE("repr_from:" #fn)
 
+/// @brief Make every parameter of a function, method or constructor
+/// positional-only (``/`` in the stub), which is all C++ itself promises.
+///
+/// The codegen emits ``py::pos_only()`` after the last argument (pybind11) or
+/// leaves the arguments unnamed (nanobind, which reads that as positional-only).
+#define APIARY_POS_ONLY APIARY_DETAIL_ANNOTATE("pos_only")
+
+/// @brief Replace the rendered Python signature of a function, method or
+/// constructor, for when type translation gets it wrong.
+///
+/// The text is the parameter list and return annotation as Python writes
+/// them, without ``self``: ``APIARY_SIGNATURE("(x: int, /) -> Tensor")``. The
+/// stub uses it verbatim (adding ``self`` to a method), and under nanobind it
+/// becomes the runtime signature too (``nb::sig``); pybind11 has no
+/// equivalent, so there it changes the stub only.
+/// @param text the signature, a string literal
+#define APIARY_SIGNATURE(text) APIARY_DETAIL_ANNOTATE("signature:" text)
+
 /// @brief Bind an enum of bit flags as a Python ``enum.Flag``.
 ///
 /// Members combine with ``|``, ``&`` and ``~`` in Python, and a combination

@@ -144,6 +144,8 @@ production builds carry no overhead.
 | `APIARY_KEEP_ALIVE(0, 1)` | Emit `py::keep_alive<nurse, patient>()`. |
 | `APIARY_RELEASE_GIL` | Wrap the call in `py::call_guard<py::gil_scoped_release>()`. |
 | `APIARY_NO_FAST_DISPATCH` | Keep pybind11's ordered overload search for this function's Python name (see [Large overload sets](#large-overload-sets--single-entry-dispatch-pybind11)). |
+| `APIARY_POS_ONLY` | Make every parameter positional-only (`/` in the stub). Under nanobind the arguments are unnamed, so its own docstring calls them `arg0`, `arg1`, …; the stub keeps the C++ names. |
+| `APIARY_SIGNATURE("(x: int, /) -> T")` | Replace the stub's rendered signature (written without `self`; a method gets it added). Under nanobind it is the runtime signature too (`nb::sig`); pybind11 has no equivalent. |
 | `APIARY_OPERATOR("__add__")` | Bind the method as a Python operator instead of a named function. |
 
 ### Properties

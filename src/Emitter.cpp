@@ -647,11 +647,40 @@ bool admits_none(llvm::StringRef type) {
 // pybind11 accepts None for every one of those, and for a bool, and the Python
 // API should not depend on the binding library, so under nanobind they are
 // marked `.none()`.
-void emit_param_args(llvm::raw_string_ostream &os, std::vector<BoundParam> const &params, Backend const &b) {
+// What a callable's annotations add to its argument list.
+struct ParamOptions {
+    // APIARY_POS_ONLY: nanobind takes unnamed arguments as positional-only,
+    // pybind11 wants py::pos_only() after them.
+    bool pos_only = false;
+    // APIARY_SIGNATURE under nanobind: the whole nb::sig text, or empty.
+    std::string nb_sig;
+};
+
+// A Python signature written without ``self``, given one when the callable has it.
+std::string with_self(std::string const &signature, bool has_self) {
+    if (!has_self || signature.empty() || signature.front() != '(') {
+        return signature;
+    }
+    return "(self" + std::string{signature.size() > 1 && signature[1] == ')' ? "" : ", "} + signature.substr(1);
+}
+
+ParamOptions param_options(BoundEntityCommon const &e, Backend const &b, std::string const &py_name, bool has_self) {
+    DirectiveView const v(e.directives);
+    ParamOptions        opts;
+    opts.pos_only = v.has("pos_only");
+    if (auto const *d = v.first("signature"); d != nullptr && !d->args.empty() && b.is_nanobind()) {
+        opts.nb_sig = "def " + py_name + with_self(d->args.front(), has_self);
+    }
+    return opts;
+}
+
+void emit_param_args(llvm::raw_string_ostream &os, std::vector<BoundParam> const &params, Backend const &b, ParamOptions const &opts = {}) {
     for (auto const &p : params) {
-        os << ", " << b.ns << "::arg(\"";
-        os << (p.name.empty() ? "arg" : p.name);
-        os << "\")";
+        if (opts.pos_only && b.is_nanobind()) {
+            os << ", " << b.ns << "::arg()";
+        } else {
+            os << ", " << b.ns << "::arg(\"" << (p.name.empty() ? "arg" : p.name) << "\")";
+        }
         // A bool is in the same position: pybind11 hands None to its caster,
         // which reads it as False, while nanobind refuses it before any
         // caster runs. apiary_nb::Bool reads it as pybind11 does.
@@ -662,6 +691,12 @@ void emit_param_args(llvm::raw_string_ostream &os, std::vector<BoundParam> const
         if (p.default_value) {
             os << " = " << *p.default_value;
         }
+    }
+    if (opts.pos_only && !b.is_nanobind() && !params.empty()) {
+        os << ", " << b.ns << "::pos_only()";
+    }
+    if (!opts.nb_sig.empty()) {
+        os << ", " << b.ns << "::sig(" << as_cpp_doc(opts.nb_sig) << ")";
     }
 }
 
@@ -878,7 +913,7 @@ void emit_method(llvm::raw_string_ostream &os, std::string const &class_qual, Bo
     // names back to C++ operators via the explicit string form.
     if (auto const *op = v.first("operator"); op != nullptr && !op->args.empty()) {
         os << "        .def(\"" << op->args.front() << "\", " << method_pointer(class_qual, m, b);
-        emit_param_args(os, m.params, b);
+        emit_param_args(os, m.params, b, param_options(m, b, op->args.front(), !m.is_static));
         emit_function_arg_modifiers(os, m, b, needs_per_element_policy(m, m.return_type, m.return_type_canonical, !m.is_static, b));
         emit_doc_arg(os, m);
         os << ")\n";
@@ -1070,7 +1105,7 @@ void emit_method(llvm::raw_string_ostream &os, std::string const &class_qual, Bo
                 }
                 os << "                " << throw_value_error_concat(b, "unsupported dtype: ", "dtype") << "\n";
                 os << "            }" << (adapt ? ")" : "");
-                emit_param_args(os, m.params, b);
+                emit_param_args(os, m.params, b, param_options(m, b, py_inst, !m.is_static));
                 os << ", " << b.ns << "::arg(\"dtype\") = \"" << default_dtype << "\"";
                 // For reference-returning methods, tie the returned tensor's
                 // lifetime to the bound class instance (lambda arg 1).
@@ -1096,7 +1131,7 @@ void emit_method(llvm::raw_string_ostream &os, std::string const &class_qual, Bo
                     // open-code the cast, which meant the ref-qualifier bug
                     // lived here twice and was fixed in one place.
                     os << "        ." << method_kind << "(\"" << py_inst << "\", " << method_pointer(class_qual, resolved, b);
-                    emit_param_args(os, resolved.params, b);
+                    emit_param_args(os, resolved.params, b, param_options(m, b, py_inst, !m.is_static));
                     emit_function_arg_modifiers(os, m, b,
                         needs_per_element_policy(m, resolved.return_type, m.return_type_canonical, !m.is_static, b));
                     emit_doc_arg(os, m);
@@ -1114,7 +1149,7 @@ void emit_method(llvm::raw_string_ostream &os, std::string const &class_qual, Bo
         os << "        .def(\"" << py << "\", ";
     }
     os << method_pointer(class_qual, m, b);
-    emit_param_args(os, m.params, b);
+    emit_param_args(os, m.params, b, param_options(m, b, py, !m.is_static));
     emit_function_arg_modifiers(os, m, b, needs_per_element_policy(m, m.return_type, m.return_type_canonical, !m.is_static, b));
     emit_doc_arg(os, m);
     os << ")\n";
@@ -1814,7 +1849,7 @@ void emit_class_body(llvm::raw_string_ostream &os, BoundClass const &cls, std::s
             os << expanded_params[i].type;
         }
         os << ">()";
-        emit_param_args(os, expanded_params, b);
+        emit_param_args(os, expanded_params, b, param_options(ctor, b, "__init__", true));
         emit_function_arg_modifiers(os, ctor, b, false, &cls);
         emit_doc_arg(os, ctor);
         os << ")\n";
@@ -2337,7 +2372,7 @@ void emit_function_overload(llvm::raw_string_ostream &os, BoundFunction const &f
         }
         resolved_params.push_back(std::move(p));
     }
-    emit_param_args(os, resolved_params, b);
+    emit_param_args(os, resolved_params, b, param_options(f, b, inst.py_name, false));
     emit_function_arg_modifiers(os, f, b, per_element);
     emit_doc_arg(os, f);
     os << ");\n";
@@ -2657,7 +2692,7 @@ void emit_template_kwargs_dispatcher(llvm::raw_string_ostream &os, BoundFunction
             p.default_value = substitute_template_params(*p.default_value, bindings);
         }
     }
-    emit_param_args(os, resolved_params, b);
+    emit_param_args(os, resolved_params, b, param_options(f, b, py_name_for(f), false));
     // kw_only() applies to every arg that follows, so emit once.
     os << ", " << b.ns << "::kw_only()";
     for (std::size_t k = 0; k < n; ++k) {
@@ -2734,7 +2769,7 @@ void emit_dtype_dispatcher(llvm::raw_string_ostream &os, BoundFunction const &f,
     }
     os << "            " << throw_value_error_concat(b, "unsupported dtype: ", "dtype") << "\n";
     os << "        }" << (adapt ? ")" : "");
-    emit_param_args(os, f.params, b);
+    emit_param_args(os, f.params, b, param_options(f, b, py_name_for(f), false));
     os << ", " << b.ns << "::arg(\"dtype\") = \"" << default_dtype << "\"";
     emit_function_arg_modifiers(os, f, b);
     emit_doc_arg(os, f);
@@ -2840,7 +2875,7 @@ void emit_function(llvm::raw_string_ostream &os, BoundFunction const &f, Backend
                 callable += ")>(&" + f.qualified_name + ")";
             }
             os << "    " << mod_var << ".def(\"" << py << "\", " << adapted(callable, any_needs_truthiness(f.params), b);
-            emit_param_args(os, f.params, b);
+            emit_param_args(os, f.params, b, param_options(f, b, py, false));
             emit_function_arg_modifiers(os, f, b, per_element);
             emit_doc_arg(os, f);
             os << ");\n";
