@@ -41,6 +41,8 @@ struct Backend {
     std::string              rvp_prefix;            // "py::return_value_policy::" / "nb::rv_policy::"
     std::string              def_field_rw;          // "def_readwrite" / "def_rw"
     std::string              def_field_ro;          // "def_readonly" / "def_ro"
+    std::string              def_static_rw;         // "def_readwrite_static" / "def_rw_static"
+    std::string              def_static_ro;         // "def_readonly_static" / "def_ro_static"
     std::string              def_property_rw;       // "def_property" / "def_prop_rw"
     std::string              def_property_ro;       // "def_property_readonly" / "def_prop_ro"
 
@@ -91,6 +93,8 @@ Backend make_backend(Target t) {
         b.rvp_prefix      = "nb::rv_policy::";
         b.def_field_rw    = "def_rw";
         b.def_field_ro    = "def_ro";
+        b.def_static_rw   = "def_rw_static";
+        b.def_static_ro   = "def_ro_static";
         b.def_property_rw = "def_prop_rw";
         b.def_property_ro = "def_prop_ro";
     } else {
@@ -108,6 +112,8 @@ Backend make_backend(Target t) {
         b.rvp_prefix      = "py::return_value_policy::";
         b.def_field_rw    = "def_readwrite";
         b.def_field_ro    = "def_readonly";
+        b.def_static_rw   = "def_readwrite_static";
+        b.def_static_ro   = "def_readonly_static";
         b.def_property_rw = "def_property";
         b.def_property_ro = "def_property_readonly";
     }
@@ -762,8 +768,11 @@ void emit_field(llvm::raw_string_ostream &os, std::string const &class_qual, Bou
         return;
     }
     DirectiveView const v(f.directives);
-    std::string const   py   = py_name_for(f);
-    std::string const  &kind = v.has("readonly") ? b.def_field_ro : b.def_field_rw;
+    std::string const   py = py_name_for(f);
+    // A const member (constexpr included) cannot be assigned from Python, and
+    // the writable form would not compile for it.
+    bool const         ro   = v.has("readonly") || f.is_const;
+    std::string const &kind = f.is_static ? (ro ? b.def_static_ro : b.def_static_rw) : (ro ? b.def_field_ro : b.def_field_rw);
     os << "        ." << kind << "(\"" << py << "\", &" << class_qual << "::" << f.name << "";
     emit_doc_arg(os, f);
     os << ")\n";

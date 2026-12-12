@@ -57,7 +57,7 @@ SHARED_HEADER = """\
 # pyright: reportInvalidTypeForm=false
 
 from __future__ import annotations
-from typing import Any, Literal, overload
+from typing import Any, ClassVar, Literal, overload
 from collections.abc import Callable
 import enum
 import numpy

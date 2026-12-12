@@ -181,8 +181,11 @@ struct BoundField : BoundEntityCommon {
     std::string py_type;
     /// True for static data members.
     bool        is_static = false;
-    /// True for a ``constexpr`` static data member (docs mode).
+    /// True for a ``constexpr`` static data member.
     bool        is_constexpr = false;
+    /// True when the member's type is const-qualified (``constexpr`` implies it).
+    /// Python cannot assign to it, so it binds read-only.
+    bool is_const = false;
 };
 
 /// @brief A bound class method, constructor, or destructor.

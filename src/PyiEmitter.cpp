@@ -1422,7 +1422,11 @@ void emit_class_body(std::ostringstream &os, BoundClass const &cls, ClassEmissio
         }
         std::string const py_type = substitute_python_template_params(resolve(f.py_type.empty() ? std::string{"Any"} : f.py_type, names),
                                                                       ce.tparam_names, ce.tparam_values, names);
-        os << "    " << py_name_for(f) << ": " << py_type << "\n";
+        if (f.is_static) {
+            os << "    " << py_name_for(f) << ": ClassVar[" << py_type << "]\n";
+        } else {
+            os << "    " << py_name_for(f) << ": " << py_type << "\n";
+        }
         wrote_anything = true;
     }
 
@@ -1843,7 +1847,7 @@ std::string emit_pyi(Module const &module_, PyiOptions const &opts) {
     os << "# pyright: reportInvalidTypeForm=false\n";
     os << "\n";
     os << "from __future__ import annotations\n";
-    os << "from typing import Any, Literal, overload\n";
+    os << "from typing import Any, ClassVar, Literal, overload\n";
     os << "from collections.abc import Callable\n";
     os << "import enum\n";
     os << "import numpy\n";

@@ -253,7 +253,9 @@
 #define APIARY_NOMOVE APIARY_DETAIL_ANNOTATE("nomove")
 
 /// @brief Bind a class field as read-only (``def_readonly``).
-/// @note Without this, fields marked APIARY_EXPOSE bind read-write.
+/// @note Without this, fields marked APIARY_EXPOSE bind read-write, except const
+/// ones (``constexpr`` included), which always bind read-only. A static data member
+/// binds as a class attribute (``def_readonly_static`` / ``def_readwrite_static``).
 #define APIARY_READONLY APIARY_DETAIL_ANNOTATE("readonly")
 
 /// @brief Mark a class as a Python exception type rather than a regular bound class.

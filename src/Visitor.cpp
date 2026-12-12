@@ -1540,6 +1540,7 @@ bool Visitor::VisitFieldDecl(clang::FieldDecl *decl) {
     field.type      = translate_type(decl->getType(), _context);
     field.py_type   = translate_python_type(decl->getType(), _context);
     field.is_static = false; // FieldDecl is non-static by definition
+    field.is_const  = decl->getType().isConstQualified();
     if (_docs_mode) {
         report_references(decl->getType(), decl);
     }
@@ -1758,20 +1759,17 @@ std::string template_arg_text(clang::TemplateArgument const &arg, clang::ASTCont
 } // namespace
 
 bool Visitor::VisitVarDecl(clang::VarDecl *decl) {
-    // Namespace-scope variables are captured only in docs mode: a declarative
-    // header (a table of option descriptors, a set of named constants) carries
-    // facts a generator wants, and this is how they leave the AST without a
-    // second parser having to understand C++.
-    if (!_docs_mode || decl->isImplicit()) {
+    if (decl->isImplicit()) {
         return true;
     }
-    // A static data member is a member of its class, like a field. Code names
+    // A static data member is a member of its class, like a field, and binds
+    // the same way: as a class attribute when exposed. In docs mode code names
     // them (``requires (!IsDeviceTensor)``, ``Tensor<T, 2>::IsDeviceTensor``),
     // so a documented class must declare its public ones or those names have
     // nothing to resolve to.
     if (decl->isStaticDataMember()) {
         BoundClass *cls = current_class();
-        if (cls == nullptr || !passes_member_filter(decl)) {
+        if (cls == nullptr || (_docs_mode ? !passes_member_filter(decl) : !binds_here(decl))) {
             return true;
         }
         // An out-of-class definition repeats a member the class already declared.
@@ -1784,8 +1782,18 @@ bool Visitor::VisitVarDecl(clang::VarDecl *decl) {
         field.py_type      = translate_python_type(decl->getType(), _context);
         field.is_static    = true;
         field.is_constexpr = decl->isConstexpr();
-        report_references(decl->getType(), decl);
+        field.is_const     = decl->getType().isConstQualified();
+        if (_docs_mode) {
+            report_references(decl->getType(), decl);
+        }
         cls->fields.push_back(std::move(field));
+        return true;
+    }
+    // Namespace-scope variables are captured only in docs mode: a declarative
+    // header (a table of option descriptors, a set of named constants) carries
+    // facts a generator wants, and this is how they leave the AST without a
+    // second parser having to understand C++.
+    if (!_docs_mode) {
         return true;
     }
     // Parameters and locals are VarDecls too; only file-scope ones are API,

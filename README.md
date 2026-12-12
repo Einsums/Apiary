@@ -131,7 +131,7 @@ production builds carry no overhead.
 | `APIARY_NOCOPY` | Skip generation of the copy-ctor binding. |
 | `APIARY_NOMOVE` | Skip generation of the move-ctor binding. |
 | `APIARY_NO_BASES` | Force-skip emission of base-class arguments. Usually unnecessary — the emitter auto-skips bases that aren't themselves bound. |
-| `APIARY_READONLY` | On a field — bind as `def_readonly` instead of `def_readwrite`. |
+| `APIARY_READONLY` | On a field — bind as `def_readonly` instead of `def_readwrite` (`def_readonly_static` for a static member). Const fields are always read-only. |
 
 ### Method / free-function options
 
