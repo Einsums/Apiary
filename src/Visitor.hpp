@@ -166,6 +166,13 @@ class Visitor : public clang::RecursiveASTVisitor<Visitor> {
     /// @param decl The typedef-name declaration being visited.
     /// @return True to continue traversal.
     bool VisitTypedefNameDecl(clang::TypedefNameDecl *decl);
+
+    /// @brief Find the functions a class's APIARY_PICKLE names, reporting
+    /// ``unresolved-pickle`` when they are not there.
+    /// @param decl The class.
+    /// @param cls Its IR, with its directives and location filled.
+    /// @return The resolved pickle, or empty when the class has none or it failed.
+    std::optional<BoundPickle> resolve_pickle(clang::CXXRecordDecl const *decl, BoundClass const &cls);
     // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method)
     /// @brief Visit a C++20 concept declaration (docs mode only).
     /// @param decl The concept declaration being visited.

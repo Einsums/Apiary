@@ -51,6 +51,7 @@ std::vector<Check> &registry() {
         // An error: the module this would generate does not import.
         {"duplicate-python-name", Severity::Error,
          "two entities that bind under one Python name in one scope; the module would not import"},
+        {"unresolved-pickle", Severity::Error, "APIARY_PICKLE names functions that are not there; the class does not pickle"},
         {"unsupported-opaque", Severity::Error,
          "APIARY_OPAQUE on an alias of a type other than std::vector, std::map or std::unordered_map; it is not bound"},
         {"unsupported-on-target", Severity::Error,

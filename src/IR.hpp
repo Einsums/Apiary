@@ -383,6 +383,24 @@ struct BoundProperty {
 };
 
 /// @brief A bound class or struct, with its members and nested entities.
+/// @brief How a class pickles (APIARY_PICKLE): the two functions it names,
+/// found by the Visitor.
+struct BoundPickle {
+    /// What makes the state: a const member function taking nothing
+    /// (``value.to_state()``), or a free function taking the object
+    /// (``ns::to_state(value)``), qualified as found.
+    std::string to_state;
+    bool        to_state_is_member = false;
+    /// What makes an object from the state: a static member function
+    /// (``Class::from_state(state)``) or a free function, qualified as found.
+    std::string from_state;
+    bool        from_state_is_member = false;
+    /// ``to_state``'s return type, and its Python form; written in terms of
+    /// the class's own template parameters for a class template.
+    std::string state_type;
+    std::string state_py_type;
+};
+
 struct BoundClass : BoundEntityCommon {
     /// True for class templates.
     bool is_template = false;
@@ -422,6 +440,8 @@ struct BoundClass : BoundEntityCommon {
     /// @getter/@setter pairs collapsed into properties. Computed by the
     /// post-IR pass in Properties.hpp; empty until the pass has run.
     std::vector<BoundProperty> properties;
+    /// APIARY_PICKLE, resolved; empty when the class does not pickle.
+    std::optional<BoundPickle> pickle;
 };
 
 /// @brief A bound free function.

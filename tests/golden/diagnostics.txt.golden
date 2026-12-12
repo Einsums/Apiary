@@ -23,6 +23,12 @@ opaque_unsupported.hpp:8:7: error: apiary: APIARY_OPAQUE on 'einsums::fixture::B
 apiary: 1 diagnostic error(s), 0 warning(s)
 apiary: 1 error(s); refusing to write the generated file.
 
+### APIARY_PICKLE naming functions that are not there (refused)
+pickle_unresolved.hpp:4:48: error: apiary: APIARY_PICKLE on 'einsums::fixture::Missing': 'save' to make the state, a const member function taking nothing or a function taking the object: not found. [unresolved-pickle]
+pickle_unresolved.hpp:7:48: error: apiary: APIARY_PICKLE on 'einsums::fixture::Overloaded': static member function 'load' to make the object: overloaded; name one function. [unresolved-pickle]
+apiary: 2 diagnostic error(s), 0 warning(s)
+apiary: 2 error(s); refusing to write the generated file.
+
 ### a check silenced
 
 ### what nanobind cannot express (refused under --target nanobind)

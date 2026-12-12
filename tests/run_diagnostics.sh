@@ -87,6 +87,25 @@ APIARY_EXPOSE inline int unbox(BoxInt const &b) { return b.value; }
 } // namespace einsums::fixture
 HPP
 
+# APIARY_PICKLE names two functions Apiary looks up from the class; a name
+# that is not there, or is overloaded, is an error, not a binding that fails
+# to compile.
+cat > "${WORK}/pickle_unresolved.hpp" <<'HPP'
+#pragma once
+#include <apiary/Annotations.hpp>
+namespace einsums::fixture {
+struct APIARY_EXPOSE APIARY_PICKLE(save, load) Missing {
+    APIARY_EXPOSE Missing();
+};
+struct APIARY_EXPOSE APIARY_PICKLE(save, load) Overloaded {
+    APIARY_EXPOSE Overloaded();
+    int save() const;
+    static Overloaded load(int);
+    static Overloaded load(long);
+};
+} // namespace einsums::fixture
+HPP
+
 # Docs-mode reports. A documented signature that names an undocumented type has
 # nothing to resolve that name to in the C++ reference; the reference report
 # must name it (and the documented entity that refers to it), and must stay
@@ -249,6 +268,9 @@ collect() {
     echo
     echo "### APIARY_OPAQUE on an alias of a type it cannot bind (refused)"
     collect_path "${WORK}/opaque_unsupported.hpp"
+    echo
+    echo "### APIARY_PICKLE naming functions that are not there (refused)"
+    collect_path "${WORK}/pickle_unresolved.hpp"
     echo
     echo "### a check silenced"
     collect qualifiers.hpp --diagnostic=moved-from-self=ignored

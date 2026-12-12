@@ -12,6 +12,7 @@
 
 #include "AnnotationParser.hpp"
 #include "ClangCompat.hpp"
+#include "Diagnostics.hpp"
 #include "DocComment.hpp"
 #include "DocExtractor.hpp"
 #include "InstantiateParser.hpp"
@@ -1231,6 +1232,189 @@ bool Visitor::TraverseNamespaceDecl(clang::NamespaceDecl *decl) {
     return result;
 }
 
+namespace {
+
+// The functions a name refers to from a class's scope, for APIARY_PICKLE: an
+// unqualified name in the innermost enclosing namespace that declares it, a
+// qualified one along its path from there (or from the global namespace, for
+// ``::ns::fn``). Function templates count by their templated function.
+std::vector<clang::FunctionDecl const *> lookup_free_functions(clang::CXXRecordDecl const *cls, llvm::StringRef name,
+                                                               clang::ASTContext &ctx) {
+    llvm::SmallVector<llvm::StringRef, 4> parts;
+    name.split(parts, "::");
+    bool const global = !parts.empty() && parts.front().empty();
+    if (global) {
+        parts.erase(parts.begin());
+    }
+    auto lookup = [&](clang::DeclContext const *dc, llvm::StringRef part) {
+        return dc->lookup(clang::DeclarationName(&ctx.Idents.get(part)));
+    };
+    // The scope the first part names, searched for outward from the class.
+    clang::DeclContext const *scope = global ? ctx.getTranslationUnitDecl() : cls->getDeclContext();
+    if (parts.size() > 1 && !global) {
+        clang::DeclContext const *found = nullptr;
+        for (clang::DeclContext const *dc = cls->getDeclContext(); dc != nullptr && found == nullptr; dc = dc->getParent()) {
+            for (clang::NamedDecl const *d : lookup(dc, parts.front())) {
+                if (auto const *ns = llvm::dyn_cast<clang::DeclContext>(d);
+                    ns != nullptr && (llvm::isa<clang::NamespaceDecl>(d) || llvm::isa<clang::RecordDecl>(d))) {
+                    found = ns;
+                    break;
+                }
+            }
+        }
+        if (found == nullptr) {
+            return {};
+        }
+        scope = found;
+        parts.erase(parts.begin());
+    }
+    for (std::size_t i = 0; i + 1 < parts.size(); ++i) {
+        clang::DeclContext const *next = nullptr;
+        for (clang::NamedDecl const *d : lookup(scope, parts[i])) {
+            if (llvm::isa<clang::NamespaceDecl>(d) || llvm::isa<clang::RecordDecl>(d)) {
+                next = llvm::cast<clang::DeclContext>(d);
+                break;
+            }
+        }
+        if (next == nullptr) {
+            return {};
+        }
+        scope = next;
+    }
+    bool const                               outward = parts.size() == 1 && !global && name.find("::") == llvm::StringRef::npos;
+    std::vector<clang::FunctionDecl const *> out;
+    for (clang::DeclContext const *dc = scope; dc != nullptr && out.empty(); dc = outward ? dc->getParent() : nullptr) {
+        if (outward && dc->isRecord()) {
+            continue; // members are looked up separately
+        }
+        for (clang::NamedDecl const *d : lookup(dc, parts.back())) {
+            if (auto const *fn = llvm::dyn_cast<clang::FunctionDecl>(d); fn != nullptr && !llvm::isa<clang::CXXMethodDecl>(fn)) {
+                out.push_back(fn);
+            } else if (auto const *tmpl = llvm::dyn_cast<clang::FunctionTemplateDecl>(d)) {
+                out.push_back(tmpl->getTemplatedDecl());
+            }
+        }
+    }
+    return out;
+}
+
+// The member functions of a class by name, static or not as asked.
+std::vector<clang::CXXMethodDecl const *> lookup_members(clang::CXXRecordDecl const *cls, llvm::StringRef name, bool is_static,
+                                                         clang::ASTContext &ctx) {
+    std::vector<clang::CXXMethodDecl const *> out;
+    for (clang::NamedDecl const *d : cls->lookup(clang::DeclarationName(&ctx.Idents.get(name)))) {
+        clang::CXXMethodDecl const *m = llvm::dyn_cast<clang::CXXMethodDecl>(d);
+        if (auto const *tmpl = llvm::dyn_cast<clang::FunctionTemplateDecl>(d); tmpl != nullptr) {
+            m = llvm::dyn_cast<clang::CXXMethodDecl>(tmpl->getTemplatedDecl());
+        }
+        if (m != nullptr && m->isStatic() == is_static) {
+            out.push_back(m);
+        }
+    }
+    return out;
+}
+
+// The one function of `found` that takes `params` arguments; null, with why
+// in `why`, when there is none or more than one.
+template <typename F>
+F const *only_with_arity(std::vector<F const *> const &found, unsigned params, std::string &why) {
+    F const *pick  = nullptr;
+    int      count = 0;
+    for (F const *f : found) {
+        if (f->getMinRequiredArguments() <= params && params <= f->getNumParams()) {
+            pick = f;
+            ++count;
+        }
+    }
+    if (count == 0) {
+        why = found.empty() ? "not found" : "none takes " + std::to_string(params) + " argument" + (params == 1 ? "" : "s");
+        return nullptr;
+    }
+    if (count > 1) {
+        why = "overloaded; name one function";
+        return nullptr;
+    }
+    return pick;
+}
+
+} // namespace
+
+std::optional<BoundPickle> Visitor::resolve_pickle(clang::CXXRecordDecl const *decl, BoundClass const &cls) {
+    Directive const *directive = nullptr;
+    for (Directive const &d : cls.directives) {
+        if (d.name == "pickle") {
+            directive = &d;
+        }
+    }
+    if (directive == nullptr) {
+        return std::nullopt;
+    }
+    auto fail = [&](std::string const &message) -> std::optional<BoundPickle> {
+        diag::report("unresolved-pickle", cls.location, "APIARY_PICKLE on '" + cls.qualified_name + "': " + message);
+        return std::nullopt;
+    };
+    // One free-form argument, "to_state,from_state": a qualified name has colons.
+    llvm::StringRef const payload   = directive->args.empty() ? llvm::StringRef{} : llvm::StringRef(directive->args.front());
+    auto const [to_part, from_part] = payload.split(',');
+    std::string const to_name       = to_part.trim().str();
+    std::string const from_name     = from_part.trim().str();
+    if (to_name.empty() || from_name.empty() || from_part.contains(',')) {
+        return fail("give it two functions, APIARY_PICKLE(to_state, from_state).");
+    }
+    bool const to_qualified   = to_name.find("::") != std::string::npos;
+    bool const from_qualified = from_name.find("::") != std::string::npos;
+
+    BoundPickle     out;
+    clang::QualType state;
+    std::string     why;
+    // to_state: a const member taking nothing, else a free function taking the object.
+    if (auto const members = to_qualified ? std::vector<clang::CXXMethodDecl const *>{} : lookup_members(decl, to_name, false, _context);
+        !members.empty()) {
+        clang::CXXMethodDecl const *m = only_with_arity(members, 0, why);
+        if (m == nullptr) {
+            return fail("member function '" + to_name + "' to make the state: " + why + ".");
+        }
+        if (!m->isConst()) {
+            return fail("member function '" + to_name + "' makes the state, so it must be const.");
+        }
+        out.to_state           = to_name;
+        out.to_state_is_member = true;
+        state                  = m->getReturnType();
+    } else {
+        clang::FunctionDecl const *f = only_with_arity(lookup_free_functions(decl, to_name, _context), 1, why);
+        if (f == nullptr) {
+            return fail("'" + to_name +
+                        "' to make the state, a const member function taking nothing or a function taking the object: " + why + ".");
+        }
+        out.to_state = f->getQualifiedNameAsString();
+        state        = f->getReturnType();
+    }
+    // from_state: a static member taking the state, else a free function.
+    if (auto const members = from_qualified ? std::vector<clang::CXXMethodDecl const *>{} : lookup_members(decl, from_name, true, _context);
+        !members.empty()) {
+        clang::CXXMethodDecl const *m = only_with_arity(members, 1, why);
+        if (m == nullptr) {
+            return fail("static member function '" + from_name + "' to make the object: " + why + ".");
+        }
+        out.from_state           = from_name;
+        out.from_state_is_member = true;
+    } else {
+        clang::FunctionDecl const *f = only_with_arity(lookup_free_functions(decl, from_name, _context), 1, why);
+        if (f == nullptr) {
+            return fail("'" + from_name +
+                        "' to make the object from the state, a static member function or a function taking the state: " + why + ".");
+        }
+        out.from_state = f->getQualifiedNameAsString();
+    }
+    if (state->isVoidType()) {
+        return fail("'" + to_name + "' returns void; it must return the state.");
+    }
+    clang::QualType const value = state.getNonReferenceType().getUnqualifiedType();
+    out.state_type              = translate_type(value, _context);
+    out.state_py_type           = translate_python_type(value, _context);
+    return out;
+}
+
 bool Visitor::TraverseCXXRecordDecl(clang::CXXRecordDecl *decl) {
     // Skip implicit/injected duplicates; they re-trigger every annotation
     // on the canonical decl and would double-count.
@@ -1303,6 +1487,9 @@ bool Visitor::TraverseCXXRecordDecl(clang::CXXRecordDecl *decl) {
     }
     cls.base_ids             = collect_base_ids(decl);
     cls.instantiations       = collect_instantiations(decl, _context, cls.directives, cls.template_param_names, _error_count);
+    if (!_docs_mode) {
+        cls.pickle = resolve_pickle(decl, cls);
+    }
 
     BoundClass *parent = current_class();
     // target is mutated later through the class stack as methods/fields

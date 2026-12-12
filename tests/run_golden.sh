@@ -77,6 +77,7 @@ readonly CASES=(
     "fixture_signatures|signatures.hpp|signatures.cpp.golden"
     "fixture_opaque|opaque.hpp|opaque.cpp.golden"
     "fixture_python_keywords|python_keywords.hpp|python_keywords.cpp.golden"
+    "fixture_pickling|pickling.hpp|pickling.cpp.golden"
 )
 
 # Run apiary over one fixture, writing the generated TU to $1.

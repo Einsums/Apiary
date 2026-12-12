@@ -301,6 +301,44 @@
 /// @param fn the function's name
 #define APIARY_REPR_FROM(fn) APIARY_DETAIL_ANNOTATE("repr_from:" #fn)
 
+/// @brief Make the class picklable, from two functions that save and restore its state.
+///
+/// ``to_state`` makes the state: a const member function taking nothing, or a
+/// function taking the object. ``from_state`` makes an object from it: a
+/// static member function, or a function taking the state. The state is
+/// anything the binding converts to and from Python (a tuple, a dict, a
+/// string, a bound class). Apiary looks both up from the class, so a
+/// misspelled name is an error (``unresolved-pickle``), and the stub types the
+/// state with what ``to_state`` returns.
+///
+/// A subclass, bound from C++ or written in Python, that only inherits the
+/// two methods raises ``TypeError`` rather than quietly saving its base's
+/// state and losing its own. Give it ``__getstate__`` and ``__setstate__`` of
+/// its own, which may call these through ``super()`` (or, from C++, an
+/// APIARY_PICKLE).
+///
+/// @code
+///     struct APIARY_EXPOSE APIARY_PICKLE(state, from_state) Point {
+///         double x, y;
+///         std::tuple<double, double> state() const { return {x, y}; }
+///         static Point from_state(std::tuple<double, double> const &s);
+///     };
+/// @endcode
+/// @param to_state the function that makes the state
+/// @param from_state the function that makes an object from it
+#define APIARY_PICKLE(to_state, from_state) APIARY_DETAIL_ANNOTATE("pickle:" #to_state "," #from_state)
+
+/// @brief Give the class ``__copy__`` and ``__deepcopy__``, from its C++ copy constructor.
+///
+/// ``copy.copy`` and ``copy.deepcopy`` then copy the object as C++ does: a
+/// member the copy constructor shares (a ``std::shared_ptr``) is shared by
+/// both copies. A subclass that only inherits them is refused, as with
+/// APIARY_PICKLE. Opt-in,
+/// because whether a class can be copied is not something Apiary can see: a
+/// class holding a ``std::vector<std::unique_ptr<T>>`` looks copyable and is
+/// not.
+#define APIARY_COPY APIARY_DETAIL_ANNOTATE("copy")
+
 /// @brief Make every parameter of a function, method or constructor
 /// positional-only (``/`` in the stub), which is all C++ itself promises.
 ///

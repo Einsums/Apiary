@@ -1679,6 +1679,22 @@ void emit_class_body(std::ostringstream &os, BoundClass const &cls, ClassEmissio
         wrote_anything = true;
     }
 
+    // APIARY_PICKLE: the state is what to_state returns.
+    if (cls.pickle) {
+        std::string const state = substitute_python_template_params(
+            resolve_type(ce.concrete(cls.pickle->state_type), ce.concrete(cls.pickle->state_py_type), names), ce.tparam_names,
+            ce.tparam_values, names);
+        os << "    def __getstate__(self) -> " << state << ": ...\n"
+           << "    def __setstate__(self, state: " << state << ", /) -> None: ...\n";
+        wrote_anything = true;
+    }
+    // APIARY_COPY: a copy of this class itself (a subclass is refused).
+    if (has_directive(cls.directives, "copy")) {
+        os << "    def __copy__(self) -> Self: ...\n"
+           << "    def __deepcopy__(self, memo: dict[int, Any], /) -> Self: ...\n";
+        wrote_anything = true;
+    }
+
     // Methods (skip property accessors and destructor).
     //
     // APIARY_INSTANTIATE_MEMBER_AS fans out one Python method
@@ -2114,7 +2130,7 @@ std::string emit_pyi(Module const &module_, PyiOptions const &opts) {
     os << "# pyright: reportInvalidTypeForm=false\n";
     os << "\n";
     os << "from __future__ import annotations\n";
-    os << "from typing import Any, ClassVar, Literal, overload\n";
+    os << "from typing import Any, ClassVar, Literal, Self, overload\n";
     os << "from typing_extensions import deprecated\n";
     os << "from collections.abc import Callable, Iterable, Iterator, MutableMapping, MutableSequence\n";
     os << "import enum\n";

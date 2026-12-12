@@ -57,7 +57,7 @@ SHARED_HEADER = """\
 # pyright: reportInvalidTypeForm=false
 
 from __future__ import annotations
-from typing import Any, ClassVar, Literal, overload
+from typing import Any, ClassVar, Literal, Self, overload
 from typing_extensions import deprecated
 from collections.abc import Callable, Iterable, Iterator, MutableMapping, MutableSequence
 import enum

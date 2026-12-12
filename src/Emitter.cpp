@@ -2127,6 +2127,35 @@ void emit_class_body(llvm::raw_string_ostream &os, BoundClass const &cls, std::s
         os << " })\n";
     }
 
+    // Pickling (APIARY_PICKLE) and copying (APIARY_COPY), of this class only
+    // (see emit_object_helpers).
+    std::string const ns = b.ns;
+    if (cls.pickle) {
+        BoundPickle const &p     = *cls.pickle;
+        std::string const  state = concrete(substitute_template_params(p.state_type, arg_bindings));
+        std::string const  self  = "apiary_object::exact<" + concrete_type +
+                                   ">(self, \"__getstate__\", \"pickled\", \"__getstate__ and __setstate__\", \"APIARY_PICKLE\")";
+        std::string const  get   = p.to_state_is_member ? self + "." + p.to_state + "()" : p.to_state + "(" + self + ")";
+        std::string const  make  = (p.from_state_is_member ? concrete_type + "::" + p.from_state : p.from_state) + "(state)";
+        if (b.is_nanobind()) {
+            os << "        .def(\"__getstate__\", [](nb::handle self) { return " << get << "; })\n"
+               << "        .def(\"__setstate__\", [](" << concrete_type << " &self, " << state << " const &state) { new (&self) "
+               << concrete_type << "(" << make << "); })\n";
+        } else {
+            os << "        .def(py::pickle([](py::handle self) { return " << get << "; },\n"
+               << "                        [](" << state << " const &state) { return " << concrete_type << "(" << make << "); }))\n";
+        }
+    }
+    if (v.has("copy")) {
+        auto copy = [&](char const *method) {
+            return concrete_type + "(apiary_object::exact<" + concrete_type + ">(self, \"" + method +
+                   "\", \"copied\", \"__copy__ and __deepcopy__\", \"APIARY_COPY\"))";
+        };
+        os << "        .def(\"__copy__\", [](" << ns << "::handle self) { return " << copy("__copy__") << "; })\n"
+           << "        .def(\"__deepcopy__\", [](" << ns << "::handle self, " << ns << "::dict const &) { return " << copy("__deepcopy__")
+           << "; }, " << ns << "::arg(\"memo\"))\n";
+    }
+
     // Iterator protocol (Plan C). User provides STL-style begin()/end()
     // member functions; codegen emits __iter__ via py::make_iterator with
     // a keep_alive policy so the iterator can outlive the
@@ -3231,6 +3260,34 @@ std::string from(Member member, Free free, T const &value) {
 
 )apiary";
 
+// APIARY_PICKLE and APIARY_COPY: the object as a T. A subclass, bound from C++
+// or written in Python, that only inherits the method would be saved or copied
+// as its base and come back without what it adds, so it is refused; one that
+// defines the method itself is calling this one on purpose, through super().
+void emit_object_helpers(llvm::raw_string_ostream &os, Module const &module_, Backend const &b) {
+    if (!any_class_has(module_.classes, "pickle") && !any_class_has(module_.classes, "copy")) {
+        return;
+    }
+    std::string const ns = b.ns;
+    os << "#include <string>\n\n"
+       << "namespace apiary_object {\n\n"
+       << "template <typename T>\n"
+       << "T const &exact(" << ns << "::handle self, char const *method, char const *verb, char const *methods, char const *directive) {\n"
+       << "    " << ns << "::handle const type  = " << (b.is_nanobind() ? "self.type()" : "py::type::handle_of(self)") << ";\n"
+       << "    " << ns << "::handle const bound = " << (b.is_nanobind() ? "nb::type<T>()" : "py::type::of<T>()") << ";\n"
+       << "    if (!type.is(bound) && " << ns << "::getattr(type, method).is(" << ns << "::getattr(bound, method))) {\n"
+       << "        std::string const name = " << ns << "::cast<std::string>(type.attr(\"__qualname__\"));\n"
+       << "        std::string const base = " << ns << "::cast<std::string>(bound.attr(\"__qualname__\"));\n"
+       << "        std::string const message = name + \" cannot be \" + verb + \": the \" + methods + \" it inherits from \" + base +\n"
+       << "                                    \" would lose what \" + name + \" adds. Define \" + methods + \" on \" + name +\n"
+       << "                                    \" (from C++, \" + directive + \").\";\n"
+       << "        throw " << ns << "::type_error(message.c_str());\n"
+       << "    }\n"
+       << "    return " << ns << "::cast<T const &>(self);\n"
+       << "}\n\n"
+       << "} // namespace apiary_object\n\n";
+}
+
 void emit_repr_helpers(llvm::raw_string_ostream &os, Module const &module_) {
     if (any_class_has(module_.classes, "repr") || any_class_has(module_.classes, "repr_from")) {
         os << kReprHelpers;
@@ -3472,6 +3529,7 @@ std::string emit(Module const &module_, EmitOptions const &opts) {
     emit_opaque_declarations(os, module_, b);
     emit_deprecation_guards(os, module_, b);
     emit_repr_helpers(os, module_);
+    emit_object_helpers(os, module_, b);
 
     // We deliberately do NOT emit ``template class Class<args>;`` here.
     // Explicit instantiation in the codegen TU duplicates the one already
@@ -3971,6 +4029,7 @@ std::vector<ShardFile> emit_shards(Module const &module_, EmitOptions const &opt
         emit_opaque_declarations(os, module_, b);
         emit_deprecation_guards(os, module_, b);
         emit_repr_helpers(os, module_);
+        emit_object_helpers(os, module_, b);
 
         // Shard 0 owns the dispatcher, so it forward-declares every shard
         // function (each defined in its sibling TU) and calls them in order.

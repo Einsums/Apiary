@@ -130,6 +130,8 @@ production builds carry no overhead.
 | `APIARY_IMPLICIT_FROM(Source)` | Emit `py::implicitly_convertible<Source, Class>()` after the binding. |
 | `APIARY_REPR` | Bind `__repr__` from the class's `operator<<`, else its `to_string` (chosen by the compiler; neither is a compile error). |
 | `APIARY_REPR_FROM(fn)` | Bind `__repr__` from `fn`: a member function (`self.fn()`), or a free function (`fn(self)`) returning text. |
+| `APIARY_PICKLE(to_state, from_state)` | Make the class picklable. `to_state` makes the state (a const member function taking nothing, or a function taking the object), `from_state` makes an object from it (a static member function, or a function taking the state); the state is anything the binding converts, such as a tuple. Apiary looks both up from the class (a name that is missing or overloaded is the `unresolved-pickle` error), and the stub types the state from `to_state`. A subclass that only inherits `__getstate__` / `__setstate__` raises `TypeError` instead of losing what it adds; one that defines its own may call these through `super()`. |
+| `APIARY_COPY` | Give the class `__copy__` and `__deepcopy__` from its C++ copy constructor, refusing a subclass the same way. Opt-in, because Apiary cannot see whether a class really copies: one holding a `std::vector<std::unique_ptr<T>>` looks copyable and fails to compile. |
 | `APIARY_DYNAMIC_ATTR` | Allow Python instances to carry arbitrary attributes. |
 | `APIARY_NOCOPY` | Skip generation of the copy-ctor binding. |
 | `APIARY_NOMOVE` | Skip generation of the move-ctor binding. |
