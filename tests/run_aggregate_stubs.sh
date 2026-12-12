@@ -52,7 +52,12 @@ fragment() {
 }
 fragment demo_a "# %%submodule: " "class A: ..." "# %%submodule: shared" "class SharedA: ..."
 fragment demo_b "# %%submodule: " "class B: ..."
-fragment demo_c "# %%submodule: solo" "class C: ..."
+# Dotted submodules: `spaces` holds entries of its own and a child; `deep.a.b`
+# has two levels of packages that hold nothing but the path to it.
+fragment demo_c "# %%submodule: solo" "class C: ..." \
+    "# %%submodule: spaces" "def total() -> int: ..." \
+    "# %%submodule: spaces.spin_free" "def occupied() -> int: ..." \
+    "# %%submodule: deep.a.b" "class Leaf: ..."
 
 # Files in the package the aggregator does not own: the package's sources.
 echo "from ._core import *" > "${PKG}/__init__.py"
@@ -90,6 +95,21 @@ assert_contains "${PKG}/_core.pyi" "^class A:"
 assert_contains "${PKG}/_core.pyi" "^class B:"
 assert_contains "${PKG}/shared.pyi" "^class SharedA:"
 assert_contains "${PKG}/solo.pyi" "^class C:"
+# A dotted submodule nests: each level with children is a package re-exporting
+# them, and nothing is written under a dotted file name.
+assert_contains "${PKG}/spaces/__init__.pyi" "^def total\(\) -> int:"
+assert_contains "${PKG}/spaces/__init__.pyi" "^from \. import spin_free as spin_free$"
+assert_contains "${PKG}/spaces/spin_free.pyi" "^def occupied\(\) -> int:"
+assert_contains "${PKG}/deep/__init__.pyi" "^from \. import a as a$"
+assert_contains "${PKG}/deep/a/__init__.pyi" "^from \. import b as b$"
+assert_contains "${PKG}/deep/a/b.pyi" "^class Leaf:"
+assert_contains "${PKG}/__init__.pyi" "^from \. import spaces as spaces$"
+assert_contains "${PKG}/__init__.pyi" "^from \. import deep as deep$"
+assert_absent   "${PKG}/__init__.pyi" "^from \. import [a-z_]+\."
+[[ ! -e "${PKG}/spaces.pyi" && ! -e "${PKG}/spaces.spin_free.pyi" ]] || fail "a dotted submodule was written flat"
+for stub in $(find "${PKG}" -name '*.pyi'); do
+    "${PY}" -c 'import ast, sys; ast.parse(open(sys.argv[1]).read())' "${stub}" || fail "${stub} is not valid Python"
+done
 [[ -f "${PKG}/tools/__init__.pyi" ]] || fail "helper package stub tools/__init__.pyi was not written"
 # The re-export names the package's own _core, whatever the package is called.
 assert_contains "${PKG}/__init__.pyi" "^from \._core import \*"
@@ -118,8 +138,9 @@ assert_contains "${PKG}/_core.pyi" "^class A:"
 assert_absent   "${PKG}/_core.pyi" "^class B:"
 assert_contains "${PKG}/shared.pyi" "^class SharedA:"
 [[ ! -e "${PKG}/solo.pyi" ]] || fail "solo.pyi survived though no module contributes to it"
+[[ ! -e "${PKG}/spaces" && ! -e "${PKG}/deep" ]] || fail "a removed dotted submodule's stub directories survived"
 [[ ! -e "${PKG}/tools" ]] || fail "the removed helper package's stub directory survived"
-assert_absent   "${PKG}/__init__.pyi" "import solo|import tools"
+assert_absent   "${PKG}/__init__.pyi" "import solo|import tools|import spaces|import deep"
 assert_contains "${WORK}/out.log" "removed stale solo\.pyi"
 # Never touch what the aggregator did not write.
 [[ -f "${PKG}/__init__.py" && -f "${PKG}/handwritten.pyi" ]] || fail "a file the aggregator never wrote was removed"

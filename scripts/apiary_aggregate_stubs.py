@@ -295,25 +295,48 @@ def aggregate(fragments: list[Path], pkg_dir: Path, py_helpers_dir: Path | None 
     else:
         overlay_funcs, overlay_methods = "", ""
 
+    # A dotted submodule (``APIARY_MODULE("spaces.spin_free")``) is a module
+    # inside a module, so its stub goes where a type checker looks for one:
+    # ``spaces/spin_free.pyi``. A submodule with submodules of its own is a
+    # package, ``spaces/__init__.pyi``, holding its own entries (if it has
+    # any) and an explicit re-export of each child; one that only holds
+    # children is written all the same, so the path to them resolves.
+    named = {sub for sub in by_sub if sub}
+    packages = {".".join(sub.split(".")[:i]) for sub in named for i in range(1, sub.count(".") + 1)}
+
+    def stub_path(sub: str) -> Path:
+        parts = sub.split(".")
+        if sub in packages:
+            return pkg_dir.joinpath(*parts, "__init__.pyi")
+        return pkg_dir.joinpath(*parts[:-1], f"{parts[-1]}.pyi")
+
+    def children(sub: str) -> list[str]:
+        depth = sub.count(".") + 1
+        return sorted({s.split(".")[depth] for s in named | packages if s.startswith(sub + ".")})
+
     pkg_dir.mkdir(parents=True, exist_ok=True)
     written: dict[str, Path] = {}
     outputs: list[Path] = []
-    for sub, parts in by_sub.items():
-        out_name = "_core.pyi" if sub == "" else f"{sub}.pyi"
-        out_path = pkg_dir / out_name
-        text = SHARED_HEADER + "\n".join(parts).rstrip() + "\n"
+    for sub in [""] * ("" in by_sub) + sorted(named | packages):
+        parts = by_sub.get(sub, [])
+        out_path = pkg_dir / "_core.pyi" if sub == "" else stub_path(sub)
+        text = SHARED_HEADER + "\n".join(parts).rstrip() + "\n" if parts else SHARED_HEADER
         # Hand-written helper modules only exist for named submodules
         # (graph.py, …) - there is no top-level package helper
         # that needs to merge into _core.pyi.
         if py_helpers_dir is not None and sub:
-            helper_py = py_helpers_dir / f"{sub}.py"
+            helper_rel = sub.replace(".", "/") + ".py"
+            helper_py = py_helpers_dir / helper_rel
             if helper_py.is_file():
                 helper_stub = render_py_helpers(helper_py)
                 if helper_stub:
-                    text += f"\n# helpers from {pkg_dir.name}/{sub}.py\n{helper_stub.rstrip()}\n"
+                    text += f"\n# helpers from {pkg_dir.name}/{helper_rel}\n{helper_stub.rstrip()}\n"
+        if sub in packages:
+            text = text.rstrip("\n") + "\n\n" + "".join(f"from . import {child} as {child}\n" for child in children(sub))
         # Attach the overlay's runtime-patched methods to matching _core classes.
         if sub == "" and overlay_class_re is not None:
             text = inject_class_methods(text, overlay_methods, overlay_class_re)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
         write_if_changed(out_path, text)
         written[sub] = out_path
         outputs.append(out_path)
@@ -330,7 +353,8 @@ def aggregate(fragments: list[Path], pkg_dir: Path, py_helpers_dir: Path | None 
     # needs the static hint to know they exist as attributes of <pkg>.
     # The `as X` form is PEP 484's explicit re-export marker. The import
     # is relative: the stubs describe whichever package --pkg-dir is.
-    submodule_names = sorted(sub for sub in written if sub)
+    # Only the first level: ``spaces.spin_free`` is reached through ``spaces``.
+    submodule_names = sorted({sub.split(".")[0] for sub in written if sub})
     # Pure-Python helper sub-packages (e.g. ``einsums/testing/``) have no
     # C++ fragment, so they never appear in ``written``. Surface them so
     # pyright resolves ``from einsums.testing import …`` — and emit each
@@ -401,8 +425,9 @@ def prune_stale(manifest: Path, pkg_dir: Path, outputs: list[Path]) -> list[Path
         stale.unlink()
         removed.append(stale)
         parent = stale.parent
-        if parent != pkg_root and not any(parent.iterdir()):
+        while parent != pkg_root and not any(parent.iterdir()):
             parent.rmdir()
+            parent = parent.parent
     write_if_changed(manifest, "".join(f"{rel}\n" for rel in sorted(current)))
     return removed
 
@@ -463,7 +488,7 @@ def main(argv: list[str] | None = None) -> int:
     if not written:
         print("aggregate_stubs: the fragments declare nothing", file=sys.stderr)
         return 1
-    names = ", ".join(sorted(p.name for p in written.values()))
+    names = ", ".join(sorted(p.relative_to(args.pkg_dir).as_posix() for p in written.values()))
     print(f"aggregate_stubs: wrote {names} to {args.pkg_dir}")
     if args.manifest is not None:
         for stale in prune_stale(args.manifest, args.pkg_dir, outputs):
