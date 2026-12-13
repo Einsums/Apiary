@@ -24,33 +24,33 @@ inline namespace FIXTURE_ABI_TAG {
 namespace fixture {
 
 /// An enum inside the versioned namespace.
-enum class APIARY_EXPOSE Layout { Row, Col };
+enum class APIARY_EXPOSE Grain { Row, Col };
 
 /// A base class, for the inheritance edge.
-class APIARY_EXPOSE Shape {
+class APIARY_EXPOSE Silhouette {
   public:
     /// Constructor.
-    Shape();
+    Silhouette();
 
     /// A virtual method, for the override edge.
     virtual int rank() const;
 };
 
 /// A derived class, so `inheritsFrom` and `overrides` edges are exercised.
-class APIARY_EXPOSE Widget : public Shape {
+class APIARY_EXPOSE Gadget : public Silhouette {
   public:
     /// Constructor.
-    Widget();
+    Gadget();
 
-    /// Overrides Shape::rank.
+    /// Overrides Silhouette::rank.
     int rank() const override;
 };
 
 /// Takes and returns types from the same inline namespace.
-APIARY_EXPOSE Widget make(Layout l = Layout::Row);
+APIARY_EXPOSE Gadget make(Grain l = Grain::Row);
 
 /// A plain function, whose USR has no nested types in it at all.
-APIARY_EXPOSE int add(int a, int b);
+APIARY_EXPOSE int merge_ranks(int a, int b);
 
 } // namespace fixture
 } // namespace FIXTURE_ABI_TAG

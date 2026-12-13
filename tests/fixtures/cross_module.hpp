@@ -25,9 +25,9 @@
 namespace einsums::fixture {
 
 /// A base bound into the ``core`` submodule.
-class APIARY_EXPOSE APIARY_MODULE("core") Shape {
+class APIARY_EXPOSE APIARY_MODULE("core") Form {
   public:
-    APIARY_EXPOSE Shape();
+    APIARY_EXPOSE Form();
 
     /// Area of the shape.
     APIARY_EXPOSE virtual double area() const;
@@ -36,7 +36,7 @@ class APIARY_EXPOSE APIARY_MODULE("core") Shape {
 /// A derived class bound into a DIFFERENT submodule from its base. The base's
 /// binding has to be emitted first even though it belongs to another module
 /// object.
-class APIARY_EXPOSE APIARY_MODULE("shapes") Circle : public Shape {
+class APIARY_EXPOSE APIARY_MODULE("shapes") Circle : public Form {
   public:
     APIARY_EXPOSE Circle();
 
@@ -47,7 +47,7 @@ class APIARY_EXPOSE APIARY_MODULE("shapes") Circle : public Shape {
 /// A free function in a third submodule taking the base by reference and
 /// returning the derived type, so both names must resolve from a module that
 /// declares neither.
-APIARY_EXPOSE APIARY_MODULE("util") Circle enclosing_circle(Shape const &shape);
+APIARY_EXPOSE APIARY_MODULE("util") Circle enclosing_circle(Form const &shape);
 
 // An entity with NO doc comment at all. Everything downstream has to produce
 // an absent docstring rather than an empty one, and the stub must not emit a

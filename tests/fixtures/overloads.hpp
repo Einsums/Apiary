@@ -68,6 +68,9 @@ class APIARY_EXPOSE APIARY_NOCOPY Widget {
 
     /// Shift by a double-precision amount; the same Python signature as above.
     APIARY_EXPOSE void shift(double amount);
+
+  private:
+    int _size = 0;
 };
 
 } // namespace einsums::fixture

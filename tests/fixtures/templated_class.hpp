@@ -50,6 +50,9 @@ class APIARY_EXPOSE APIARY_INSTANTIATE_TEMPLATE("Block_{Element}_{Rank}", Block,
     APIARY_EXPOSE APIARY_VARIADIC_FROM(Rank, int) Block(Dims... dims);
 
     APIARY_EXPOSE int size() const;
+
+  private:
+    int _size = 0;
 };
 
 } // namespace einsums::fixture

@@ -11,15 +11,15 @@ import numpy
 import numpy.typing
 
 # %%submodule: 
-class Layout(enum.Enum):
+class Ordering(enum.Enum):
     RowMajor = 0
     ColMajor = 1
 
-class Order(enum.Enum):
+class SortOrder(enum.Enum):
     Ascending = 0
     Descending = 1
-Ascending = Order.Ascending
-Descending = Order.Descending
+Ascending = SortOrder.Ascending
+Descending = SortOrder.Descending
 
 class Solver:
     """Owns a nested enum used as a default argument below."""
@@ -34,10 +34,15 @@ class Solver:
         """
         ...
 
-def arrange(layout: Layout = Layout.ColMajor) -> None:
+class OffsetD:
+    """A displacement, bound so the module can convert translate's default."""
+    x: float
+    y: float
+
+def arrange(layout: Ordering = Ordering.ColMajor) -> None:
     """Default argument naming a namespace-scope enumerator."""
     ...
-def sort_by(order: Order = Order.Ascending) -> None:
+def sort_by(order: SortOrder = SortOrder.Ascending) -> None:
     """Default argument naming an unscoped enumerator - which is spelled `Ascending`
     with no qualification at all. Every enum fixture used the scoped form, whose
     written spelling already carries its enum, so nothing caught that the bare
@@ -45,7 +50,7 @@ def sort_by(order: Order = Order.Ascending) -> None:
     simply undeclared. Found by the fuzz generator on its first run.
     """
     ...
-def translate(p: Any, delta: Any = ...) -> None:
+def translate(p: OffsetD, delta: OffsetD = ...) -> None:
     """Default argument that is a template instantiation with a braced initializer.
     Both halves have to survive: the C++ spelling needs the full template-id,
     and the Python rendering has no way to spell it at all.

@@ -194,45 +194,45 @@ struct arg {
 #    define APIARY_DETAIL_MODULE_GIL py::mod_gil_used()
 #endif
 PYBIND11_MODULE(fixture_enum_nttp, m, APIARY_DETAIL_MODULE_GIL) {
-    py::native_enum<einsums::fixture::Layout>(m, "Layout", "enum.Enum")
-        .value("RowMajor", einsums::fixture::Layout::RowMajor, R"einsums(Row-major contiguous storage.)einsums")
-        .value("ColumnMajor", einsums::fixture::Layout::ColumnMajor, R"einsums(Column-major contiguous storage.)einsums")
+    py::native_enum<einsums::fixture::StorageOrder>(m, "StorageOrder", "enum.Enum")
+        .value("RowMajor", einsums::fixture::StorageOrder::RowMajor, R"einsums(Row-major contiguous storage.)einsums")
+        .value("ColumnMajor", einsums::fixture::StorageOrder::ColumnMajor, R"einsums(Column-major contiguous storage.)einsums")
         .finalize();
 
-    py::class_<einsums::fixture::Storage<float, einsums::fixture::Layout::RowMajor>>(
+    py::class_<einsums::fixture::Storage<float, einsums::fixture::StorageOrder::RowMajor>>(
         m, "Storage_float_RowMajor", R"einsums(Storage parameterized on element type and an enum memory layout.)einsums")
         .def(py::init<>(), R"einsums(Default-construct empty storage.)einsums")
         .def("size",
-             static_cast<int (einsums::fixture::Storage<float, einsums::fixture::Layout::RowMajor>::*)() const>(
-                 &einsums::fixture::Storage<float, einsums::fixture::Layout::RowMajor>::size),
+             static_cast<int (einsums::fixture::Storage<float, einsums::fixture::StorageOrder::RowMajor>::*)() const>(
+                 &einsums::fixture::Storage<float, einsums::fixture::StorageOrder::RowMajor>::size),
              R"einsums(Total element count.)einsums");
 
-    py::class_<einsums::fixture::Storage<float, einsums::fixture::Layout::ColumnMajor>>(
+    py::class_<einsums::fixture::Storage<float, einsums::fixture::StorageOrder::ColumnMajor>>(
         m, "Storage_float_ColumnMajor", R"einsums(Storage parameterized on element type and an enum memory layout.)einsums")
         .def(py::init<>(), R"einsums(Default-construct empty storage.)einsums")
         .def("size",
-             static_cast<int (einsums::fixture::Storage<float, einsums::fixture::Layout::ColumnMajor>::*)() const>(
-                 &einsums::fixture::Storage<float, einsums::fixture::Layout::ColumnMajor>::size),
+             static_cast<int (einsums::fixture::Storage<float, einsums::fixture::StorageOrder::ColumnMajor>::*)() const>(
+                 &einsums::fixture::Storage<float, einsums::fixture::StorageOrder::ColumnMajor>::size),
              R"einsums(Total element count.)einsums");
 
-    py::class_<einsums::fixture::Storage<double, einsums::fixture::Layout::RowMajor>>(
+    py::class_<einsums::fixture::Storage<double, einsums::fixture::StorageOrder::RowMajor>>(
         m, "Storage_double_RowMajor", R"einsums(Storage parameterized on element type and an enum memory layout.)einsums")
         .def(py::init<>(), R"einsums(Default-construct empty storage.)einsums")
         .def("size",
-             static_cast<int (einsums::fixture::Storage<double, einsums::fixture::Layout::RowMajor>::*)() const>(
-                 &einsums::fixture::Storage<double, einsums::fixture::Layout::RowMajor>::size),
+             static_cast<int (einsums::fixture::Storage<double, einsums::fixture::StorageOrder::RowMajor>::*)() const>(
+                 &einsums::fixture::Storage<double, einsums::fixture::StorageOrder::RowMajor>::size),
              R"einsums(Total element count.)einsums");
 
-    py::class_<einsums::fixture::Storage<double, einsums::fixture::Layout::ColumnMajor>>(
+    py::class_<einsums::fixture::Storage<double, einsums::fixture::StorageOrder::ColumnMajor>>(
         m, "Storage_double_ColumnMajor", R"einsums(Storage parameterized on element type and an enum memory layout.)einsums")
         .def(py::init<>(), R"einsums(Default-construct empty storage.)einsums")
         .def("size",
-             static_cast<int (einsums::fixture::Storage<double, einsums::fixture::Layout::ColumnMajor>::*)() const>(
-                 &einsums::fixture::Storage<double, einsums::fixture::Layout::ColumnMajor>::size),
+             static_cast<int (einsums::fixture::Storage<double, einsums::fixture::StorageOrder::ColumnMajor>::*)() const>(
+                 &einsums::fixture::Storage<double, einsums::fixture::StorageOrder::ColumnMajor>::size),
              R"einsums(Total element count.)einsums");
 
-    m.def("transpose_row", static_cast<int (*)(int)>(&einsums::fixture::transpose<einsums::fixture::Layout::RowMajor>), py::arg("x"),
+    m.def("transpose_row", static_cast<int (*)(int)>(&einsums::fixture::transpose<einsums::fixture::StorageOrder::RowMajor>), py::arg("x"),
           R"einsums(Free-function template pinned per enum layout via @instantiate_as.)einsums");
-    m.def("transpose_col", static_cast<int (*)(int)>(&einsums::fixture::transpose<einsums::fixture::Layout::ColumnMajor>), py::arg("x"),
-          R"einsums(Free-function template pinned per enum layout via @instantiate_as.)einsums");
+    m.def("transpose_col", static_cast<int (*)(int)>(&einsums::fixture::transpose<einsums::fixture::StorageOrder::ColumnMajor>),
+          py::arg("x"), R"einsums(Free-function template pinned per enum layout via @instantiate_as.)einsums");
 }

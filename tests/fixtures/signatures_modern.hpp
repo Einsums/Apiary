@@ -27,7 +27,7 @@ concept Addable = requires(T a, T b) { a + b; };
 /// Constrained via a terse template-parameter. The constraint belongs in the
 /// C++ reference and must not reach the Python signature.
 template <Addable T>
-APIARY_EXPOSE APIARY_INSTANTIATE_AS("total", double) T total(T const *values, int count);
+APIARY_EXPOSE APIARY_INSTANTIATE_AS("summed", double) T summed(T const *values, int count);
 
 /// The same constraint written as a trailing requires-clause, which is a
 /// different AST shape reaching the same place.

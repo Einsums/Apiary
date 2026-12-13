@@ -285,7 +285,7 @@ NB_MODULE(fixture_opaque, m) {
 
     m.def("append_squares", static_cast<void (*)(std::vector<int> &, int)>(&einsums::fixture::append_squares), nb::arg("values"),
           nb::arg("n"), R"einsums(Append the squares of 1..n, in place.)einsums");
-    m.def("total", static_cast<int (*)(einsums::fixture::IntVector const &)>(&einsums::fixture::total), nb::arg("values"),
+    m.def("vector_total", static_cast<int (*)(einsums::fixture::IntVector const &)>(&einsums::fixture::vector_total), nb::arg("values"),
           R"einsums(The sum of the values.)einsums");
     m.def("first_n", static_cast<einsums::fixture::IntVector (*)(int)>(&einsums::fixture::first_n), nb::arg("n"),
           R"einsums(The first n integers.)einsums");

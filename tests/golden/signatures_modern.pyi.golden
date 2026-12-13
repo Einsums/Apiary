@@ -11,7 +11,7 @@ import numpy
 import numpy.typing
 
 # %%submodule: 
-def total(values: float, count: int) -> float:
+def summed(values: float, count: int) -> float:
     """Constrained via a terse template-parameter. The constraint belongs in the
     C++ reference and must not reach the Python signature.
     """

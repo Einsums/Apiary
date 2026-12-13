@@ -42,6 +42,15 @@ class APIARY_EXPOSE APIARY_BUFFER_PROTOCOL_STD(data = data, rank = rank, dim = d
     APIARY_EXPOSE unsigned long dim(unsigned long axis) const;
     APIARY_EXPOSE long long     stride(unsigned long axis) const;
     T                          *data();
+
+  private:
+    template <typename>
+    friend class Field;
+
+    T            *_data = nullptr;
+    unsigned long _rank = 0;
+    unsigned long _dims[2]{};
+    long long     _strides[2]{};
 };
 
 /// A dense array exposing all three protocols.
@@ -67,6 +76,10 @@ class APIARY_EXPOSE APIARY_BUFFER_PROTOCOL_STD(data = data, rank = rank, dim = d
     T *data();
     T *begin();
     T *end();
+
+  private:
+    // Two rows of three, row-major.
+    T _values[6]{};
 };
 
 /// Shared ownership: a holder under pybind11, a caster under nanobind.

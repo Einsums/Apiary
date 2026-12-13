@@ -23,7 +23,7 @@ def rst_only(x: float) -> float:
     """
     ...
 # %%submodule: core
-class Shape:
+class Form:
     """A base bound into the ``core`` submodule."""
     def __init__(self) -> None: ...
     def area(self) -> float:
@@ -31,7 +31,7 @@ class Shape:
         ...
 
 # %%submodule: shapes
-class Circle(Shape):
+class Circle(Form):
     """A derived class bound into a DIFFERENT submodule from its base. The base's
     binding has to be emitted first even though it belongs to another module
     object.
@@ -42,7 +42,7 @@ class Circle(Shape):
         ...
 
 # %%submodule: util
-def enclosing_circle(shape: Shape) -> Circle:
+def enclosing_circle(shape: Form) -> Circle:
     """A free function in a third submodule taking the base by reference and
     returning the derived type, so both names must resolve from a module that
     declares neither.

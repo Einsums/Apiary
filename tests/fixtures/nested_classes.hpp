@@ -16,7 +16,7 @@
 
 namespace einsums::fixture {
 
-struct APIARY_EXPOSE Transform {
+struct APIARY_EXPOSE Pipeline {
     struct APIARY_EXPOSE Step {
         /// The phase a step is in.
         enum class APIARY_EXPOSE Phase { Start, Finish };
@@ -52,7 +52,7 @@ struct APIARY_EXPOSE Transform {
         APIARY_EXPOSE int weight;
     };
 
-    APIARY_EXPOSE Transform() = default;
+    APIARY_EXPOSE Pipeline() = default;
 
     /// The first step.
     APIARY_EXPOSE Step first() const { return {}; }
@@ -69,7 +69,7 @@ struct APIARY_EXPOSE Transform {
 };
 
 struct APIARY_EXPOSE Basket {
-    /// The same name as Transform::Item, in another class.
+    /// The same name as Pipeline::Item, in another class.
     struct APIARY_EXPOSE Item {
         APIARY_EXPOSE Item() = default;
 

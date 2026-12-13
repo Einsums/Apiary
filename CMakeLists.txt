@@ -596,6 +596,21 @@ if(EINSUMS_WITH_TESTS OR CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
                             "${CMAKE_CXX_COMPILER}"
                 )
                 set_tests_properties(apiary_module_removal PROPERTIES TIMEOUT 900)
+                # Every fixture bound into one extension, built, imported and
+                # called (tests/runtime), with its stubs checked by stubtest
+                # when mypy is importable.
+                add_test(NAME apiary_pybind11_runtime
+                    COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_runtime.sh"
+                            "${CMAKE_CURRENT_SOURCE_DIR}"
+                            "${CMAKE_CURRENT_BINARY_DIR}"
+                            "${CMAKE_COMMAND}"
+                            "${Python_EXECUTABLE}"
+                            "${CMAKE_GENERATOR}"
+                            "${CMAKE_C_COMPILER}"
+                            "${CMAKE_CXX_COMPILER}"
+                            pybind11
+                )
+                set_tests_properties(apiary_pybind11_runtime PROPERTIES TIMEOUT 1800)
                 # apiary_find_backend called from two sibling directories: the second
                 # sees the library's command but not its version variable, and must
                 # find it again rather than fail its version checks. Configure only.
@@ -608,7 +623,7 @@ if(EINSUMS_WITH_TESTS OR CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
                             "${CMAKE_CXX_COMPILER}"
                 )
             else()
-                message(STATUS "apiary: pybind11 not importable - skipping apiary_examples, apiary_module_removal and apiary_backend_sibling tests")
+                message(STATUS "apiary: pybind11 not importable - skipping apiary_examples, apiary_module_removal, apiary_backend_sibling and apiary_pybind11_runtime tests")
             endif()
 
             # The same examples and the same test scripts, built against
@@ -652,8 +667,21 @@ if(EINSUMS_WITH_TESTS OR CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
                             STABLE_ABI
                 )
                 set_tests_properties(apiary_nanobind_stable_abi_examples PROPERTIES TIMEOUT 900)
+                # The runtime suite again under nanobind: one header, one behavior.
+                add_test(NAME apiary_nanobind_runtime
+                    COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_runtime.sh"
+                            "${CMAKE_CURRENT_SOURCE_DIR}"
+                            "${CMAKE_CURRENT_BINARY_DIR}"
+                            "${CMAKE_COMMAND}"
+                            "${Python_EXECUTABLE}"
+                            "${CMAKE_GENERATOR}"
+                            "${CMAKE_C_COMPILER}"
+                            "${CMAKE_CXX_COMPILER}"
+                            nanobind
+                )
+                set_tests_properties(apiary_nanobind_runtime PROPERTIES TIMEOUT 1800)
             else()
-                message(STATUS "apiary: nanobind not importable - skipping apiary_nanobind_examples test")
+                message(STATUS "apiary: nanobind not importable - skipping apiary_nanobind_examples and apiary_nanobind_runtime tests")
             endif()
 
             # The examples again, free-threaded (APIARY_FREE_THREADED), on a free-threaded

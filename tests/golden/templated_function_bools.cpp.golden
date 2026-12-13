@@ -196,7 +196,7 @@ struct arg {
 PYBIND11_MODULE(fixture_templated_function_bools, m, APIARY_DETAIL_MODULE_GIL) {
     m.def(
         "apply",
-        [](float const x, einsums::fixture::Box<float> &b, bool trans_a, bool trans_b) -> float {
+        [](float const x, einsums::fixture::Payload<float> &b, bool trans_a, bool trans_b) -> float {
             if (!trans_a && !trans_b) {
                 return einsums::fixture::apply<false, false, float>(x, b);
             }
@@ -212,10 +212,10 @@ PYBIND11_MODULE(fixture_templated_function_bools, m, APIARY_DETAIL_MODULE_GIL) {
             throw py::value_error("unreachable: invalid bool combination");
         },
         py::arg("x"), py::arg("b"), py::kw_only(), py::arg("trans_a") = false, py::arg("trans_b") = false,
-        R"einsums(Apply a flagged transform to a value plus a Box payload.)einsums");
+        R"einsums(Apply a flagged transform to a value and a Payload.)einsums");
     m.def(
         "apply",
-        [](double const x, einsums::fixture::Box<double> &b, bool trans_a, bool trans_b) -> double {
+        [](double const x, einsums::fixture::Payload<double> &b, bool trans_a, bool trans_b) -> double {
             if (!trans_a && !trans_b) {
                 return einsums::fixture::apply<false, false, double>(x, b);
             }
@@ -231,10 +231,10 @@ PYBIND11_MODULE(fixture_templated_function_bools, m, APIARY_DETAIL_MODULE_GIL) {
             throw py::value_error("unreachable: invalid bool combination");
         },
         py::arg("x"), py::arg("b"), py::kw_only(), py::arg("trans_a") = false, py::arg("trans_b") = false,
-        R"einsums(Apply a flagged transform to a value plus a Box payload.)einsums");
+        R"einsums(Apply a flagged transform to a value and a Payload.)einsums");
     m.def(
         "scale_inplace",
-        [](einsums::fixture::Box<float> &b, float const factor, bool conjugate) -> void {
+        [](einsums::fixture::Payload<float> &b, float const factor, bool conjugate) -> void {
             if (!conjugate) {
                 einsums::fixture::scale_inplace<false, float>(b, factor);
                 return;
@@ -249,7 +249,7 @@ PYBIND11_MODULE(fixture_templated_function_bools, m, APIARY_DETAIL_MODULE_GIL) {
         R"einsums(Single-bool void-returning variant.)einsums");
     m.def(
         "scale_inplace",
-        [](einsums::fixture::Box<double> &b, double const factor, bool conjugate) -> void {
+        [](einsums::fixture::Payload<double> &b, double const factor, bool conjugate) -> void {
             if (!conjugate) {
                 einsums::fixture::scale_inplace<false, double>(b, factor);
                 return;
@@ -264,7 +264,7 @@ PYBIND11_MODULE(fixture_templated_function_bools, m, APIARY_DETAIL_MODULE_GIL) {
         R"einsums(Single-bool void-returning variant.)einsums");
     m.def(
         "rescale",
-        [](einsums::fixture::Box<float> &b, bool normalize) -> void {
+        [](einsums::fixture::Payload<float> &b, bool normalize) -> void {
             if (!normalize) {
                 einsums::fixture::rescale<false, float>(b);
                 return;
@@ -280,7 +280,7 @@ PYBIND11_MODULE(fixture_templated_function_bools, m, APIARY_DETAIL_MODULE_GIL) {
 template parameter's declared default.)einsums");
     m.def(
         "rescale",
-        [](einsums::fixture::Box<double> &b, bool normalize) -> void {
+        [](einsums::fixture::Payload<double> &b, bool normalize) -> void {
             if (!normalize) {
                 einsums::fixture::rescale<false, double>(b);
                 return;
@@ -296,7 +296,7 @@ template parameter's declared default.)einsums");
 template parameter's declared default.)einsums");
     m.def(
         "bound",
-        [](einsums::fixture::Box<float> &b, bool wrap, bool clamp) -> void {
+        [](einsums::fixture::Payload<float> &b, bool wrap, bool clamp) -> void {
             if (!wrap && !clamp) {
                 einsums::fixture::bound<false, false, float>(b);
                 return;

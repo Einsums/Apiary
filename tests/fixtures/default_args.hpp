@@ -39,17 +39,17 @@ class APIARY_EXPOSE Solver {
 };
 
 /// A scoped enum at namespace scope, for the non-nested comparison.
-enum class APIARY_EXPOSE Layout {
+enum class APIARY_EXPOSE Ordering {
     RowMajor, ///< C order.
     ColMajor  ///< Fortran order.
 };
 
 /// Default argument naming a namespace-scope enumerator.
-APIARY_EXPOSE void arrange(Layout layout = Layout::ColMajor);
+APIARY_EXPOSE void arrange(Ordering layout = Ordering::ColMajor);
 
 /// An UNSCOPED enum, whose enumerators live in the enclosing namespace and are
 /// therefore written bare.
-enum APIARY_EXPOSE Order {
+enum APIARY_EXPOSE SortOrder {
     Ascending, ///< Smallest first.
     Descending ///< Largest first.
 };
@@ -59,19 +59,20 @@ enum APIARY_EXPOSE Order {
 /// written spelling already carries its enum, so nothing caught that the bare
 /// name was emitted verbatim into a generated TU at global scope, where it is
 /// simply undeclared. Found by the fuzz generator on its first run.
-APIARY_EXPOSE void sort_by(Order order = Ascending);
+APIARY_EXPOSE void sort_by(SortOrder order = Ascending);
 
+/// A displacement, bound so the module can convert translate's default.
 template <typename T>
-struct Point {
-    T x;
-    T y;
+struct APIARY_EXPOSE APIARY_INSTANTIATE_AS("OffsetD", Offset<double>) Offset {
+    APIARY_EXPOSE T x;
+    APIARY_EXPOSE T y;
 };
 
 /// Default argument that is a template instantiation with a braced initializer.
 /// Both halves have to survive: the C++ spelling needs the full template-id,
 /// and the Python rendering has no way to spell it at all.
 template <typename T>
-APIARY_EXPOSE APIARY_INSTANTIATE_AS("translate", double) void translate(Point<T> &p, Point<T> delta = Point<T>{});
+APIARY_EXPOSE APIARY_INSTANTIATE_AS("translate", double) void translate(Offset<T> &p, Offset<T> delta = Offset<T>{});
 
 /// Defaults that are expressions rather than values: an arithmetic constant
 /// fold and a negative number, both of which a naive re-render can mangle.

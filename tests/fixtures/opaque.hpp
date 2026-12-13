@@ -72,7 +72,7 @@ APIARY_EXPOSE inline void append_squares(std::vector<int> &values, int n) {
 }
 
 /// The sum of the values.
-APIARY_EXPOSE inline int total(IntVector const &values) {
+APIARY_EXPOSE inline int vector_total(IntVector const &values) {
     int sum = 0;
     for (unsigned long i = 0; i < values.size(); ++i) {
         sum += values[i];

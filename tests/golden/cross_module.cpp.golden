@@ -199,12 +199,12 @@ PYBIND11_MODULE(fixture_cross_module, m, APIARY_DETAIL_MODULE_GIL) {
     auto _sub_shapes = m.def_submodule("shapes");
     auto _sub_util   = m.def_submodule("util");
 
-    py::class_<einsums::fixture::Shape>(_sub_core, "Shape", R"einsums(A base bound into the ``core`` submodule.)einsums")
+    py::class_<einsums::fixture::Form>(_sub_core, "Form", R"einsums(A base bound into the ``core`` submodule.)einsums")
         .def(py::init<>())
-        .def("area", static_cast<double (einsums::fixture::Shape::*)() const>(&einsums::fixture::Shape::area),
+        .def("area", static_cast<double (einsums::fixture::Form::*)() const>(&einsums::fixture::Form::area),
              R"einsums(Area of the shape.)einsums");
 
-    py::class_<einsums::fixture::Circle, einsums::fixture::Shape>(
+    py::class_<einsums::fixture::Circle, einsums::fixture::Form>(
         _sub_shapes, "Circle", R"einsums(A derived class bound into a DIFFERENT submodule from its base. The base's
 binding has to be emitted first even though it belongs to another module
 object.)einsums")
@@ -213,7 +213,7 @@ object.)einsums")
              R"einsums(Area of the circle.)einsums");
 
     _sub_util.def("enclosing_circle",
-                  static_cast<einsums::fixture::Circle (*)(einsums::fixture::Shape const &)>(&einsums::fixture::enclosing_circle),
+                  static_cast<einsums::fixture::Circle (*)(einsums::fixture::Form const &)>(&einsums::fixture::enclosing_circle),
                   py::arg("shape"), R"einsums(A free function in a third submodule taking the base by reference and
 returning the derived type, so both names must resolve from a module that
 declares neither.)einsums");

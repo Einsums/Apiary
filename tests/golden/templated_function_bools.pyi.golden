@@ -12,7 +12,7 @@ import numpy.typing
 
 # %%submodule: 
 def apply(x: float, b: Any, *, trans_a: bool = False, trans_b: bool = False) -> float:
-    """Apply a flagged transform to a value plus a Box payload."""
+    """Apply a flagged transform to a value and a Payload."""
     ...
 def scale_inplace(b: Any, factor: float, *, conjugate: bool = False) -> None:
     """Single-bool void-returning variant."""

@@ -6,7 +6,7 @@
   brief:
     |A square shape.
 
-### einsums::fixture::Shape
+### einsums::fixture::Contour
   brief:
     |An enum carries doc text too, and it is rendered as reST like any other.
   detail:

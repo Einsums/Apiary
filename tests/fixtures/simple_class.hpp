@@ -36,6 +36,9 @@ class APIARY_EXPOSE APIARY_RENAME("PyShape") APIARY_NOCOPY Shape {
     APIARY_EXPOSE int public_field;
 
     APIARY_HIDE void internal_helper();
+
+  private:
+    int _dim = 0;
 };
 
 } // namespace einsums::fixture

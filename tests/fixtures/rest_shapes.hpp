@@ -367,7 +367,7 @@ APIARY_EXPOSE void inline_command_before_a_period();
 /// - A bullet in an enum's detail, wrapping onto a second source line to
 ///   exercise the same join.
 /// - A second bullet.
-enum class APIARY_EXPOSE Shape {
+enum class APIARY_EXPOSE Contour {
     Round, ///< A round shape.
     Square ///< A square shape.
 };

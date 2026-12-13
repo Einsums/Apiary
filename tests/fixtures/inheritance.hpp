@@ -15,10 +15,10 @@ namespace einsums::fixture {
 
 /// A minimal tensor base.
 /// @since 1.0.0
-class APIARY_EXPOSE Tensor {
+class APIARY_EXPOSE DenseTensor {
   public:
     /// Default-construct an empty tensor.
-    APIARY_EXPOSE Tensor();
+    APIARY_EXPOSE DenseTensor();
 
     /// The Frobenius norm. Overridden by block-structured subclasses.
     APIARY_EXPOSE virtual double norm() const;
@@ -29,12 +29,12 @@ class APIARY_EXPOSE Tensor {
 };
 
 /// A block-structured tensor.
-class APIARY_EXPOSE BlockTensor : public Tensor {
+class APIARY_EXPOSE BlockTensor : public DenseTensor {
   public:
     /// Default-construct an empty block tensor.
     APIARY_EXPOSE BlockTensor();
 
-    /// Block-aware norm; overrides Tensor::norm.
+    /// Block-aware norm; overrides DenseTensor::norm.
     APIARY_EXPOSE double norm() const override;
 };
 

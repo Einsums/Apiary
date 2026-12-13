@@ -242,7 +242,7 @@ E &&canonical_flag_members(E &&flag) {
 #endif
 
 NB_MODULE(fixture_signatures_modern, m) {
-    m.def("total", static_cast<double (*)(double const *, int)>(&einsums::fixture::total<double>), nb::arg("values").none(),
+    m.def("summed", static_cast<double (*)(double const *, int)>(&einsums::fixture::summed<double>), nb::arg("values").none(),
           nb::arg("count"), R"einsums(Constrained via a terse template-parameter. The constraint belongs in the
 C++ reference and must not reach the Python signature.)einsums");
     m.def("total_checked", static_cast<double (*)(double const *, int)>(&einsums::fixture::total_checked<double>), nb::arg("values").none(),

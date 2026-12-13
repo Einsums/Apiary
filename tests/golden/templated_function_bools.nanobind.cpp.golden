@@ -242,7 +242,7 @@ E &&canonical_flag_members(E &&flag) {
 #endif
 
 NB_MODULE(fixture_templated_function_bools, m) {
-    m.def("apply", apiary_nb::adapt([](float const x, einsums::fixture::Box<float> &b, bool trans_a, bool trans_b) -> float {
+    m.def("apply", apiary_nb::adapt([](float const x, einsums::fixture::Payload<float> &b, bool trans_a, bool trans_b) -> float {
               if (!trans_a && !trans_b) {
                   return einsums::fixture::apply<false, false, float>(x, b);
               }
@@ -258,8 +258,8 @@ NB_MODULE(fixture_templated_function_bools, m) {
               throw nb::value_error("unreachable: invalid bool combination");
           }),
           nb::arg("x"), nb::arg("b"), nb::kw_only(), nb::arg("trans_a").none() = false, nb::arg("trans_b").none() = false,
-          R"einsums(Apply a flagged transform to a value plus a Box payload.)einsums");
-    m.def("apply", apiary_nb::adapt([](double const x, einsums::fixture::Box<double> &b, bool trans_a, bool trans_b) -> double {
+          R"einsums(Apply a flagged transform to a value and a Payload.)einsums");
+    m.def("apply", apiary_nb::adapt([](double const x, einsums::fixture::Payload<double> &b, bool trans_a, bool trans_b) -> double {
               if (!trans_a && !trans_b) {
                   return einsums::fixture::apply<false, false, double>(x, b);
               }
@@ -275,8 +275,8 @@ NB_MODULE(fixture_templated_function_bools, m) {
               throw nb::value_error("unreachable: invalid bool combination");
           }),
           nb::arg("x"), nb::arg("b"), nb::kw_only(), nb::arg("trans_a").none() = false, nb::arg("trans_b").none() = false,
-          R"einsums(Apply a flagged transform to a value plus a Box payload.)einsums");
-    m.def("scale_inplace", apiary_nb::adapt([](einsums::fixture::Box<float> &b, float const factor, bool conjugate) -> void {
+          R"einsums(Apply a flagged transform to a value and a Payload.)einsums");
+    m.def("scale_inplace", apiary_nb::adapt([](einsums::fixture::Payload<float> &b, float const factor, bool conjugate) -> void {
               if (!conjugate) {
                   einsums::fixture::scale_inplace<false, float>(b, factor);
                   return;
@@ -289,7 +289,7 @@ NB_MODULE(fixture_templated_function_bools, m) {
           }),
           nb::arg("b"), nb::arg("factor"), nb::kw_only(), nb::arg("conjugate").none() = false,
           R"einsums(Single-bool void-returning variant.)einsums");
-    m.def("scale_inplace", apiary_nb::adapt([](einsums::fixture::Box<double> &b, double const factor, bool conjugate) -> void {
+    m.def("scale_inplace", apiary_nb::adapt([](einsums::fixture::Payload<double> &b, double const factor, bool conjugate) -> void {
               if (!conjugate) {
                   einsums::fixture::scale_inplace<false, double>(b, factor);
                   return;
@@ -302,7 +302,7 @@ NB_MODULE(fixture_templated_function_bools, m) {
           }),
           nb::arg("b"), nb::arg("factor"), nb::kw_only(), nb::arg("conjugate").none() = false,
           R"einsums(Single-bool void-returning variant.)einsums");
-    m.def("rescale", apiary_nb::adapt([](einsums::fixture::Box<float> &b, bool normalize) -> void {
+    m.def("rescale", apiary_nb::adapt([](einsums::fixture::Payload<float> &b, bool normalize) -> void {
               if (!normalize) {
                   einsums::fixture::rescale<false, float>(b);
                   return;
@@ -316,7 +316,7 @@ NB_MODULE(fixture_templated_function_bools, m) {
           nb::arg("b"), nb::kw_only(), nb::arg("normalize").none() = true,
           R"einsums(Single-bool variant whose flag defaults to true: the kwarg takes the
 template parameter's declared default.)einsums");
-    m.def("rescale", apiary_nb::adapt([](einsums::fixture::Box<double> &b, bool normalize) -> void {
+    m.def("rescale", apiary_nb::adapt([](einsums::fixture::Payload<double> &b, bool normalize) -> void {
               if (!normalize) {
                   einsums::fixture::rescale<false, double>(b);
                   return;
@@ -330,7 +330,7 @@ template parameter's declared default.)einsums");
           nb::arg("b"), nb::kw_only(), nb::arg("normalize").none() = true,
           R"einsums(Single-bool variant whose flag defaults to true: the kwarg takes the
 template parameter's declared default.)einsums");
-    m.def("bound", apiary_nb::adapt([](einsums::fixture::Box<float> &b, bool wrap, bool clamp) -> void {
+    m.def("bound", apiary_nb::adapt([](einsums::fixture::Payload<float> &b, bool wrap, bool clamp) -> void {
               if (!wrap && !clamp) {
                   einsums::fixture::bound<false, false, float>(b);
                   return;

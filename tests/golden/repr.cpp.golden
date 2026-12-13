@@ -265,8 +265,8 @@ PYBIND11_MODULE(fixture_repr, m, APIARY_DETAIL_MODULE_GIL) {
                                  [](auto const &s) -> decltype(label_text(s)) { return label_text(s); }, self);
     });
 
-    py::class_<einsums::fixture::Box>(m, "Box").def(py::init<>()).def("__repr__", [](einsums::fixture::Box const &self) {
-        return std::string(einsums::fixture::box_text(self));
+    py::class_<einsums::fixture::Crate>(m, "Crate").def(py::init<>()).def("__repr__", [](einsums::fixture::Crate const &self) {
+        return std::string(einsums::fixture::crate_text(self));
     });
 
     py::class_<einsums::fixture::Pair<int>>(m, "Pair_int").def(py::init<>()).def("__repr__", [](einsums::fixture::Pair<int> const &self) {

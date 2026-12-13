@@ -55,7 +55,7 @@ class Bag:
 def append_squares(values: IntVector, n: int) -> None:
     """Append the squares of 1..n, in place."""
     ...
-def total(values: IntVector) -> int:
+def vector_total(values: IntVector) -> int:
     """The sum of the values."""
     ...
 def first_n(n: int) -> IntVector:

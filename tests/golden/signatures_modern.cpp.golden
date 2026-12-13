@@ -194,7 +194,7 @@ struct arg {
 #    define APIARY_DETAIL_MODULE_GIL py::mod_gil_used()
 #endif
 PYBIND11_MODULE(fixture_signatures_modern, m, APIARY_DETAIL_MODULE_GIL) {
-    m.def("total", static_cast<double (*)(double const *, int)>(&einsums::fixture::total<double>), py::arg("values"), py::arg("count"),
+    m.def("summed", static_cast<double (*)(double const *, int)>(&einsums::fixture::summed<double>), py::arg("values"), py::arg("count"),
           R"einsums(Constrained via a terse template-parameter. The constraint belongs in the
 C++ reference and must not reach the Python signature.)einsums");
     m.def("total_checked", static_cast<double (*)(double const *, int)>(&einsums::fixture::total_checked<double>), py::arg("values"),

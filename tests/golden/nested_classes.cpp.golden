@@ -195,62 +195,60 @@ struct arg {
 #endif
 PYBIND11_MODULE(fixture_nested_classes, m, APIARY_DETAIL_MODULE_GIL) {
     {
-        auto cls = py::class_<einsums::fixture::Transform>(m, "Transform");
+        auto cls = py::class_<einsums::fixture::Pipeline>(m, "Pipeline");
         {
-            auto cls1 = py::class_<einsums::fixture::Transform::Step>(cls, "Step");
-            py::native_enum<einsums::fixture::Transform::Step::Phase>(cls1, "Phase", "enum.Enum",
-                                                                      R"einsums(The phase a step is in.)einsums")
-                .value("Start", einsums::fixture::Transform::Step::Phase::Start)
-                .value("Finish", einsums::fixture::Transform::Step::Phase::Finish)
+            auto cls1 = py::class_<einsums::fixture::Pipeline::Step>(cls, "Step");
+            py::native_enum<einsums::fixture::Pipeline::Step::Phase>(cls1, "Phase", "enum.Enum", R"einsums(The phase a step is in.)einsums")
+                .value("Start", einsums::fixture::Pipeline::Step::Phase::Start)
+                .value("Finish", einsums::fixture::Pipeline::Step::Phase::Finish)
                 .finalize();
 
             {
-                auto cls2 = py::class_<einsums::fixture::Transform::Step::Detail>(cls1, "Detail");
-                py::class_<einsums::fixture::Transform::Step::Detail::Note>(
+                auto cls2 = py::class_<einsums::fixture::Pipeline::Step::Detail>(cls1, "Detail");
+                py::class_<einsums::fixture::Pipeline::Step::Detail::Note>(
                     cls2, "Note", R"einsums(Three levels deep, so each enclosing block names its class object apart.)einsums")
                     .def(py::init<>());
 
                 cls2.def(py::init<>())
                     .def_static(
                         "at",
-                        static_cast<einsums::fixture::Transform::Step::Detail (*)(int, einsums::fixture::Transform::Step::Detail::Note)>(
-                            &einsums::fixture::Transform::Step::Detail::at),
-                        py::arg("level"), py::arg("note") = einsums::fixture::Transform::Step::Detail::Note{},
+                        static_cast<einsums::fixture::Pipeline::Step::Detail (*)(int, einsums::fixture::Pipeline::Step::Detail::Note)>(
+                            &einsums::fixture::Pipeline::Step::Detail::at),
+                        py::arg("level"), py::arg("note") = einsums::fixture::Pipeline::Step::Detail::Note{},
                         R"einsums(Make a detail at the given level.)einsums")
-                    .def_readwrite("level", &einsums::fixture::Transform::Step::Detail::level);
+                    .def_readwrite("level", &einsums::fixture::Pipeline::Step::Detail::level);
             }
 
-            cls1.def(py::init<>()).def_readwrite("phase", &einsums::fixture::Transform::Step::phase);
+            cls1.def(py::init<>()).def_readwrite("phase", &einsums::fixture::Pipeline::Step::phase);
         }
 
-        py::class_<einsums::fixture::Transform::Item>(cls, "Item")
+        py::class_<einsums::fixture::Pipeline::Item>(cls, "Item")
             .def(py::init<>())
-            .def_readwrite("weight", &einsums::fixture::Transform::Item::weight);
+            .def_readwrite("weight", &einsums::fixture::Pipeline::Item::weight);
 
         cls.def(py::init<>())
             .def("first",
-                 static_cast<einsums::fixture::Transform::Step (einsums::fixture::Transform::*)() const>(
-                     &einsums::fixture::Transform::first),
+                 static_cast<einsums::fixture::Pipeline::Step (einsums::fixture::Pipeline::*)() const>(&einsums::fixture::Pipeline::first),
                  R"einsums(The first step.)einsums")
             .def("weigh",
-                 static_cast<int (einsums::fixture::Transform::*)(einsums::fixture::Transform::Item const &) const>(
-                     &einsums::fixture::Transform::weigh),
+                 static_cast<int (einsums::fixture::Pipeline::*)(einsums::fixture::Pipeline::Item const &) const>(
+                     &einsums::fixture::Pipeline::weigh),
                  py::arg("item"), R"einsums(Weigh an item.)einsums")
             .def("weigh_or_default",
-                 static_cast<int (einsums::fixture::Transform::*)(einsums::fixture::Transform::Item const &) const>(
-                     &einsums::fixture::Transform::weigh_or_default),
-                 py::arg("item") = einsums::fixture::Transform::Item{},
+                 static_cast<int (einsums::fixture::Pipeline::*)(einsums::fixture::Pipeline::Item const &) const>(
+                     &einsums::fixture::Pipeline::weigh_or_default),
+                 py::arg("item") = einsums::fixture::Pipeline::Item{},
                  R"einsums(Weigh an item, a default one if none is given: the default is converted
 when this method is registered, so Item must be registered first.)einsums")
             .def("start",
-                 static_cast<int (einsums::fixture::Transform::*)(einsums::fixture::Transform::Step::Phase) const>(
-                     &einsums::fixture::Transform::start),
-                 py::arg("phase") = einsums::fixture::Transform::Step::Phase::Finish, R"einsums(Start at a phase of a step.)einsums");
+                 static_cast<int (einsums::fixture::Pipeline::*)(einsums::fixture::Pipeline::Step::Phase) const>(
+                     &einsums::fixture::Pipeline::start),
+                 py::arg("phase") = einsums::fixture::Pipeline::Step::Phase::Finish, R"einsums(Start at a phase of a step.)einsums");
     }
 
     {
         auto cls = py::class_<einsums::fixture::Basket>(m, "Basket");
-        py::class_<einsums::fixture::Basket::Item>(cls, "Item", R"einsums(The same name as Transform::Item, in another class.)einsums")
+        py::class_<einsums::fixture::Basket::Item>(cls, "Item", R"einsums(The same name as Pipeline::Item, in another class.)einsums")
             .def(py::init<>())
             .def_readwrite("price", &einsums::fixture::Basket::Item::price);
 

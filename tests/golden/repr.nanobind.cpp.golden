@@ -313,8 +313,8 @@ NB_MODULE(fixture_repr, m) {
                                  [](auto const &s) -> decltype(label_text(s)) { return label_text(s); }, self);
     });
 
-    nb::class_<einsums::fixture::Box>(m, "Box").def(nb::init<>()).def("__repr__", [](einsums::fixture::Box const &self) {
-        return std::string(einsums::fixture::box_text(self));
+    nb::class_<einsums::fixture::Crate>(m, "Crate").def(nb::init<>()).def("__repr__", [](einsums::fixture::Crate const &self) {
+        return std::string(einsums::fixture::crate_text(self));
     });
 
     nb::class_<einsums::fixture::Pair<int>>(m, "Pair_int").def(nb::init<>()).def("__repr__", [](einsums::fixture::Pair<int> const &self) {

@@ -246,7 +246,7 @@ PYBIND11_MODULE(fixture_opaque, m, APIARY_DETAIL_MODULE_GIL) {
 
     m.def("append_squares", static_cast<void (*)(std::vector<int> &, int)>(&einsums::fixture::append_squares), py::arg("values"),
           py::arg("n"), R"einsums(Append the squares of 1..n, in place.)einsums");
-    m.def("total", static_cast<int (*)(einsums::fixture::IntVector const &)>(&einsums::fixture::total), py::arg("values"),
+    m.def("vector_total", static_cast<int (*)(einsums::fixture::IntVector const &)>(&einsums::fixture::vector_total), py::arg("values"),
           R"einsums(The sum of the values.)einsums");
     m.def("first_n", static_cast<einsums::fixture::IntVector (*)(int)>(&einsums::fixture::first_n), py::arg("n"),
           R"einsums(The first n integers.)einsums");

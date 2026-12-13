@@ -35,6 +35,8 @@ jobs:
       # story one level up: apiary_sphinx_check only registers when sphinx-build
       # is on PATH, so without it the "the rendered reST must actually build"
       # check was never running in CI at all.
+      # mypy gives the apiary_*_runtime suites stubtest, which holds the merged
+      # stubs to the built module; without it they skip that step.
       #
       # The LLVM major is pinned per job. Left unpinned the solver picks a
       # different major per platform and follows conda-forge to each new one,
@@ -53,6 +55,7 @@ jobs:
             pybind11
             nanobind>=3
             docutils
+            mypy
             sphinx
 
       - name: Configure
@@ -110,6 +113,7 @@ jobs:
             pybind11
             nanobind>=3
             docutils
+            mypy
             sphinx
 
       - name: Configure
@@ -172,6 +176,7 @@ jobs:
             pybind11
             nanobind>=3
             docutils
+            mypy
             sphinx
 
       # Windows conda packages install under %CONDA_PREFIX%\Library, so that -
@@ -238,6 +243,7 @@ jobs:
             pybind11
             nanobind>=3
             docutils
+            mypy
             sphinx
 
       - name: Report the resolved LLVM

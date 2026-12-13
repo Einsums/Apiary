@@ -71,12 +71,12 @@ inline char const *label_text(Label const &) {
     return "Label()";
 }
 
-struct APIARY_EXPOSE APIARY_REPR_FROM(einsums::fixture::box_text) Box {
-    APIARY_EXPOSE Box() = default;
+struct APIARY_EXPOSE APIARY_REPR_FROM(einsums::fixture::crate_text) Crate {
+    APIARY_EXPOSE Crate() = default;
 };
 
-inline std::string box_text(Box const &) {
-    return "Box()";
+inline std::string crate_text(Crate const &) {
+    return "Crate()";
 }
 
 template <typename T>

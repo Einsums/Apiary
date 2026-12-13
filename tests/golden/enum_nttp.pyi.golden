@@ -11,7 +11,7 @@ import numpy
 import numpy.typing
 
 # %%submodule: 
-class Layout(enum.Enum):
+class StorageOrder(enum.Enum):
     RowMajor = 0
     ColumnMajor = 1
 

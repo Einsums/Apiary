@@ -50,6 +50,9 @@ class APIARY_EXPOSE Money {
 
     /// Implicit conversion to double, for the non-explicit comparison.
     APIARY_EXPOSE APIARY_OPERATOR("__float__") operator double() const;
+
+  private:
+    double _amount = 0;
 };
 
 // A C++ name that is not a Python identifier - a free `operator*`, a member
