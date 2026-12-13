@@ -1221,46 +1221,6 @@ std::string trim(std::string s) {
     return s;
 }
 
-// Parse a comma-separated ``key = value`` payload (Plan C protocol
-// directives carry their config this way). Whitespace around keys/values
-// is trimmed. Values may contain template angle brackets (``Foo<T, U>``)
-// — the splitter respects ``<>`` nesting so commas inside templates
-// don't break key/value boundaries.
-std::map<std::string, std::string> parse_kv_payload(std::string const &payload) {
-    std::map<std::string, std::string> out;
-    std::string                        current;
-    int                                angle      = 0;
-    auto                               flush_pair = [&](std::string const &piece) {
-        std::string const eq_split = piece;
-        std::size_t const eq       = eq_split.find('=');
-        if (eq == std::string::npos) {
-            return;
-        }
-        std::string const k = trim(eq_split.substr(0, eq));
-        std::string const v = trim(eq_split.substr(eq + 1));
-        if (!k.empty() && !v.empty()) {
-            out[k] = v;
-        }
-    };
-    for (char const c : payload) {
-        if (c == '<') {
-            ++angle;
-        } else if (c == '>' && angle > 0) {
-            --angle;
-        }
-        if (c == ',' && angle == 0) {
-            flush_pair(current);
-            current.clear();
-        } else {
-            current += c;
-        }
-    }
-    if (!current.empty()) {
-        flush_pair(current);
-    }
-    return out;
-}
-
 // Parse `instantiate_member` directive payloads into name → type bindings.
 // Each directive arg is a single ``Name = Type`` assignment; multiple
 // directives stack. The codegen reads these for ctors/methods that have

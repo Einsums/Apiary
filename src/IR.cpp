@@ -204,6 +204,50 @@ void count_class(BoundClass const &cls, EntityCounts &out) {
 
 } // namespace
 
+namespace {
+
+std::string trim_spaces(std::string const &s) {
+    std::size_t const b = s.find_first_not_of(" \t\n");
+    return b == std::string::npos ? std::string{} : s.substr(b, s.find_last_not_of(" \t\n") - b + 1);
+}
+
+} // namespace
+
+std::map<std::string, std::string> parse_kv_payload(std::string const &payload) {
+    std::map<std::string, std::string> out;
+    std::string                        current;
+    int                                angle      = 0;
+    auto                               flush_pair = [&](std::string const &piece) {
+        std::string const eq_split = piece;
+        std::size_t const eq       = eq_split.find('=');
+        if (eq == std::string::npos) {
+            return;
+        }
+        std::string const k = trim_spaces(eq_split.substr(0, eq));
+        std::string const v = trim_spaces(eq_split.substr(eq + 1));
+        if (!k.empty() && !v.empty()) {
+            out[k] = v;
+        }
+    };
+    for (char const c : payload) {
+        if (c == '<') {
+            ++angle;
+        } else if (c == '>' && angle > 0) {
+            --angle;
+        }
+        if (c == ',' && angle == 0) {
+            flush_pair(current);
+            current.clear();
+        } else {
+            current += c;
+        }
+    }
+    if (!current.empty()) {
+        flush_pair(current);
+    }
+    return out;
+}
+
 bool left_out_by_nocopy_nomove(BoundClass const &cls, BoundMethod const &ctor) {
     auto const has = [&](std::string_view name) {
         return std::any_of(cls.directives.begin(), cls.directives.end(), [&](Directive const &d) { return d.name == name; });

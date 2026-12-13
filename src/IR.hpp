@@ -14,6 +14,7 @@
 // directly without spinning up a ClangTool.
 
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -448,6 +449,10 @@ struct BoundClass : BoundEntityCommon {
     std::string requires_clause;
     /// True for a class marked ``final``.
     bool                            is_final = false;
+    /// What APIARY_ITERATOR_STD's ``begin`` iterator dereferences to, without
+    /// reference or const (``T`` for a ``T *``), as the class spells it; empty
+    /// when Clang cannot tell, as for an ``auto`` return in a class template.
+    std::string iterator_element_type;
     /// Base class names.
     std::vector<std::string>        bases;
     /// The same bases with their types canonical, parallel to ``bases``: a
@@ -727,6 +732,12 @@ EntityCounts count_entities(Module const &module_);
 /// @param e A deprecated entity (``e.deprecated`` is set).
 /// @return The message.
 std::string deprecation_message(BoundEntityCommon const &e);
+
+/// @brief Parse a protocol directive's ``key = value, ...`` payload.
+/// @param payload The directive's text. Whitespace around keys and values is
+///        trimmed, and a comma inside ``<>`` does not split.
+/// @return The values by key.
+std::map<std::string, std::string> parse_kv_payload(std::string const &payload);
 
 /// @brief Whether the class's APIARY_NOCOPY or APIARY_NOMOVE leaves this
 ///        constructor out of the binding, and so out of the stub.

@@ -74,6 +74,7 @@ readonly CASES=(
     "fixture_pickling|pickling.hpp|pickling.pyi.golden"
     "fixture_trampolines|trampolines.hpp|trampolines.pyi.golden"
     "fixture_copy_move|copy_move.hpp|copy_move.pyi.golden"
+    "fixture_protocols|protocols.hpp|protocols.pyi.golden"
 )
 
 # Run the tool with --stub-output, writing the stub to $1. The .cpp output is

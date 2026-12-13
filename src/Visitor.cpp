@@ -877,6 +877,51 @@ clang::TemplateParameterList const *class_template_params(clang::CXXRecordDecl c
     return tmpl == nullptr ? nullptr : tmpl->getTemplateParameters();
 }
 
+// What the iterator of a class's APIARY_ITERATOR_STD ``begin`` dereferences
+// to, without reference or const: the pointee of a pointer, or the return
+// type of an iterator class's ``operator*``. Empty when there is no such
+// directive or Clang cannot tell, as for an ``auto`` return still to deduce.
+std::string iterator_element_type(clang::CXXRecordDecl const *decl, DirectiveList const &directives, clang::ASTContext const &ctx) {
+    auto const directive =
+        std::find_if(directives.begin(), directives.end(), [](Directive const &d) { return d.name == "iterator_std" && !d.args.empty(); });
+    if (directive == directives.end() || !decl->hasDefinition()) {
+        return {};
+    }
+    auto const fields = parse_kv_payload(directive->args.front());
+    auto const begin  = fields.find("begin");
+    if (begin == fields.end()) {
+        return {};
+    }
+    auto const element = [&](clang::QualType it) -> std::string {
+        it = it.getNonReferenceType();
+        if (it->isUndeducedType() || (it->isDependentType() && !it->isPointerType())) {
+            return {};
+        }
+        if (it->isPointerType()) {
+            return translate_type(it->getPointeeType().getUnqualifiedType(), ctx);
+        }
+        clang::CXXRecordDecl const *record = it->getAsCXXRecordDecl();
+        if (record == nullptr || !record->hasDefinition()) {
+            return {};
+        }
+        for (clang::CXXMethodDecl const *m : record->methods()) {
+            if (m->getOverloadedOperator() == clang::OO_Star && m->getNumParams() == 0) {
+                clang::QualType const value = m->getReturnType().getNonReferenceType();
+                return value->isUndeducedType() ? std::string{} : translate_type(value.getUnqualifiedType(), ctx);
+            }
+        }
+        return {};
+    };
+    for (clang::CXXMethodDecl const *m : decl->methods()) {
+        if (m->getNameAsString() == begin->second && m->getNumParams() == 0) {
+            if (std::string out = element(m->getReturnType()); !out.empty()) {
+                return out;
+            }
+        }
+    }
+    return {};
+}
+
 // Qualified base-class names in declaration order (public bases only —
 // pybind11 multiple-inheritance binding works on public bases), as written
 // or, with `canonical`, with their types canonical.
@@ -1580,6 +1625,8 @@ bool Visitor::TraverseCXXRecordDecl(clang::CXXRecordDecl *decl) {
     cls.bases                = collect_bases(decl, _context);
     cls.bases_canonical      = collect_bases(decl, _context, /*canonical=*/true);
     cls.is_final             = decl->hasAttr<clang::FinalAttr>();
+
+    cls.iterator_element_type = iterator_element_type(decl, cls.directives, _context);
     if (_docs_mode) {
         report_references(class_template_params(decl), decl);
         if (decl->hasDefinition()) {

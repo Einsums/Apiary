@@ -6,6 +6,7 @@
 #include "PyiEmitter.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstddef>
 #include <functional>
@@ -1699,6 +1700,90 @@ void emit_class(std::ostringstream &os, BoundClass const &cls, NameMap const &na
 void emit_enum(std::ostringstream &os, BoundEnum const &e, std::string const &indent = {});
 
 // NOLINTNEXTLINE(misc-no-recursion)
+// The fields of a class's protocol directive, or nothing without one.
+std::optional<std::map<std::string, std::string>> protocol_fields(BoundClass const &cls, std::string const &name) {
+    for (Directive const &d : cls.directives) {
+        if (d.name == name && !d.args.empty()) {
+            return parse_kv_payload(d.args.front());
+        }
+    }
+    return std::nullopt;
+}
+
+// Whether APIARY_INDEX_PROTOCOL_STD binds views, whose ``t[...]`` overload
+// the stub types with ``types.EllipsisType``.
+bool index_protocol_has_view(std::map<std::string, std::string> const &fields) {
+    return fields.count("at_view") != 0U && fields.count("view_type") != 0U;
+}
+
+// Whether any class the stub writes binds index-protocol views: not one of
+// another module's, and not a hidden one, though its nested classes are.
+// NOLINTNEXTLINE(misc-no-recursion)
+bool uses_ellipsis_type(std::vector<BoundClass> const &classes) {
+    return std::any_of(classes.begin(), classes.end(), [](BoundClass const &cls) {
+        if (cls.is_external) {
+            return false;
+        }
+        auto const fields = protocol_fields(cls, "index_protocol_std");
+        return (!is_hidden(cls) && fields && index_protocol_has_view(*fields)) || uses_ellipsis_type(cls.nested_classes);
+    });
+}
+
+// The dunders the binding makes from APIARY_INDEX_PROTOCOL_STD and
+// APIARY_ITERATOR_STD (Emitter.cpp), which have no C++ declaration of their
+// own: __getitem__ by an int, ``...``, a slice or a tuple, __setitem__ by an
+// int or a tuple of ints, and __iter__. The element and view types are made
+// concrete for this instantiation. Returns whether it wrote any.
+bool emit_protocol_dunders(std::ostringstream &os, BoundClass const &cls, ClassEmission const &ce, NameMap const &names) {
+    auto const python = [&](std::string const &cpp) {
+        std::string const type = ce.concrete(cpp);
+        return resolve_substituted_type(type, type, ce.tparam_names, ce.tparam_values, names);
+    };
+    bool       wrote = false;
+    auto const index = protocol_fields(cls, "index_protocol_std");
+    // The fields the binding needs before it binds the protocol at all.
+    static constexpr std::array<char const *, 5> required = {"element_type", "rank", "dim", "at_element", "set_element"};
+    bool const                                   index_bound =
+        index && std::all_of(required.begin(), required.end(), [&](char const *key) { return index->count(key) != 0U; });
+    if (index_bound) {
+        std::string const element = python(index->at("element_type"));
+        std::string const view    = index_protocol_has_view(*index) ? python(index->at("view_type")) : std::string{};
+        std::string const either  = view.empty() ? element : element + " | " + view;
+        os << "    @overload\n"
+           << "    def __getitem__(self, key: int, /) -> " << either << ": ...\n";
+        if (!view.empty()) {
+            os << "    @overload\n"
+               << "    def __getitem__(self, key: types.EllipsisType, /) -> " << view << ": ...\n"
+               << "    @overload\n"
+               << "    def __getitem__(self, key: slice, /) -> " << view << ": ...\n"
+               << "    @overload\n"
+               << "    def __getitem__(self, key: tuple[int | slice | types.EllipsisType, ...], /) -> " << either << ": ...\n";
+        } else {
+            os << "    @overload\n"
+               << "    def __getitem__(self, key: tuple[int, ...], /) -> " << element << ": ...\n";
+        }
+        os << "    @overload\n"
+           << "    def __setitem__(self, key: int, value: " << element << ", /) -> None: ...\n"
+           << "    @overload\n"
+           << "    def __setitem__(self, key: tuple[int, ...], value: " << element << ", /) -> None: ...\n";
+        wrote = true;
+    }
+    auto const iterator = protocol_fields(cls, "iterator_std");
+    if (iterator && iterator->count("begin") != 0U && iterator->count("end") != 0U) {
+        // What begin() dereferences to, else the element type another
+        // protocol of the class names.
+        std::string element = cls.iterator_element_type;
+        for (char const *other : {"index_protocol_std", "buffer_protocol_std"}) {
+            if (auto const fields = protocol_fields(cls, other); element.empty() && fields && fields->count("element_type") != 0U) {
+                element = fields->at("element_type");
+            }
+        }
+        os << "    def __iter__(self) -> Iterator[" << (element.empty() ? std::string{"Any"} : python(element)) << "]: ...\n";
+        wrote = true;
+    }
+    return wrote;
+}
+
 // Record a method's or constructor's rendered signature for StubSignatures.
 void record_method_signature(NameMap const &names, ClassEmission const &ce, BoundMethod const &m, std::string const &py,
                              std::string const &member_args, std::string const &signature) {
@@ -2040,6 +2125,7 @@ void emit_class_body(std::ostringstream &os, BoundClass const &cls, ClassEmissio
             }
         }
     }
+    wrote_anything = emit_protocol_dunders(os, cls, ce, names) || wrote_anything;
 
     // Nested classes, in the class's scope as the binding registers them.
     for (auto const &n : cls.nested_classes) {
@@ -2258,6 +2344,9 @@ std::string render_stub(Module const &module_, PyiOptions const &opts, Signature
     os << "import enum\n";
     os << "import numpy\n";
     os << "import numpy.typing\n";
+    if (uses_ellipsis_type(module_.classes)) {
+        os << "import types\n";
+    }
     os << "\n";
 
     NameMap names = build_name_map(module_);
