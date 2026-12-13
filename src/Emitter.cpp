@@ -6,6 +6,7 @@
 #include "Emitter.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstdint>
 #include <cstdio>
@@ -540,6 +541,23 @@ bool needs_per_element_policy(BoundEntityCommon const &e, std::string const &ret
     return is_tuple_of_references(return_type) || is_tuple_of_references(canonical);
 }
 
+// Whether `m` is an in-place operator (`__iadd__` and the like) returning an
+// lvalue reference, which is `*this`, and nanobind binds it with no policy of
+// the source's choosing. nanobind's default for an lvalue reference is `copy`,
+// which never looks for the existing instance: `a += b` would change `a` and
+// then rebind the name to a copy of it, and a class that cannot be copied would
+// fail. `reference` finds `self` and returns it, as Python expects. pybind11
+// looks for the existing instance under any policy, so needs nothing.
+bool returns_self_in_place(BoundMethod const &m, llvm::StringRef py, Backend const &b) {
+    static constexpr std::array<llvm::StringRef, 13> in_place = {
+        "__iadd__", "__isub__",    "__imul__",    "__imatmul__", "__itruediv__", "__ifloordiv__", "__imod__",
+        "__ipow__", "__ilshift__", "__irshift__", "__iand__",    "__ixor__",     "__ior__",
+    };
+    llvm::StringRef const type = llvm::StringRef(m.return_type).rtrim();
+    return b.is_nanobind() && !m.is_static && rvp_directive(m).empty() && type.ends_with("&") && !type.ends_with("&&") &&
+           std::find(in_place.begin(), in_place.end(), py) != in_place.end();
+}
+
 // `callee(a0, a1, ...)`, each argument cast back to its declared type so its
 // value category survives the lambda (it matters for an rvalue-reference
 // parameter).
@@ -964,6 +982,9 @@ void emit_method(llvm::raw_string_ostream &os, std::string const &class_qual, Bo
     if (auto const *op = v.first("operator"); op != nullptr && !op->args.empty()) {
         os << "        .def(\"" << op->args.front() << "\", " << method_pointer(class_qual, m, b);
         emit_param_args(os, m.params, b, param_options(m, b, op->args.front(), !m.is_static, class_qual));
+        if (returns_self_in_place(m, op->args.front(), b)) {
+            os << ", " << b.rvp_prefix << "reference";
+        }
         emit_function_arg_modifiers(os, m, b, needs_per_element_policy(m, m.return_type, m.return_type_canonical, !m.is_static, b));
         emit_doc_arg(os, m);
         os << ")\n";

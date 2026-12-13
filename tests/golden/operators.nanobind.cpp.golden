@@ -252,7 +252,8 @@ NB_MODULE(fixture_operators, m) {
         .def("__iadd__",
              static_cast<einsums::fixture::Money &(einsums::fixture::Money::*)(einsums::fixture::Money const &)>(
                  &einsums::fixture::Money::operator+=),
-             nb::arg("rhs"), R"einsums(Member operator: in-place addition, which Python expects to return self.)einsums")
+             nb::arg("rhs"), nb::rv_policy::reference,
+             R"einsums(Member operator: in-place addition, which Python expects to return self.)einsums")
         .def("__neg__", static_cast<einsums::fixture::Money (einsums::fixture::Money::*)() const>(&einsums::fixture::Money::operator-),
              R"einsums(Unary negation - same spelling as binary minus, different arity.)einsums")
         .def("__eq__",
