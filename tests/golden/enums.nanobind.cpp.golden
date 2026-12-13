@@ -237,6 +237,10 @@ E &&canonical_flag_members(E &&flag) {
 } // namespace apiary_nb
 } // namespace
 
+#if defined(APIARY_OPAQUE_HEADER)
+#    include APIARY_OPAQUE_HEADER
+#endif
+
 NB_MODULE(fixture_enums, m) {
     nb::enum_<einsums::fixture::Layout>(m, "Layout")
         .value("RowMajor", einsums::fixture::Layout::RowMajor, R"einsums(Row-major contiguous storage.)einsums")

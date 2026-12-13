@@ -237,6 +237,10 @@ E &&canonical_flag_members(E &&flag) {
 } // namespace apiary_nb
 } // namespace
 
+#if defined(APIARY_OPAQUE_HEADER)
+#    include APIARY_OPAQUE_HEADER
+#endif
+
 NB_MODULE(fixture_qualifiers, m) {
     nb::class_<einsums::fixture::Handle>(m, "Handle", R"einsums(A handle whose accessors differ only in cv- and ref-qualification.)einsums")
         .def(nb::init<>())

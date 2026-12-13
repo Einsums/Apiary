@@ -237,11 +237,21 @@ E &&canonical_flag_members(E &&flag) {
 } // namespace apiary_nb
 } // namespace
 
+#if defined(APIARY_OPAQUE_HEADER)
+#    include APIARY_OPAQUE_HEADER
+#endif
+
 #include <nanobind/stl/bind_vector.h>
 #include <nanobind/stl/bind_map.h>
 
+#ifndef APIARY_OPAQUE_F3BCEDA316AD7696 // std::vector<int>
+#    define APIARY_OPAQUE_F3BCEDA316AD7696
 NB_MAKE_OPAQUE(einsums::fixture::IntVector)
+#endif
+#ifndef APIARY_OPAQUE_D1AF1965BBCAF1F6 // std::map<std::basic_string<char>, double>
+#    define APIARY_OPAQUE_D1AF1965BBCAF1F6
 NB_MAKE_OPAQUE(einsums::fixture::Weights)
+#endif
 
 namespace apiary_opaque {
 

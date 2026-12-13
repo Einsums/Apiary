@@ -237,6 +237,10 @@ E &&canonical_flag_members(E &&flag) {
 } // namespace apiary_nb
 } // namespace
 
+#if defined(APIARY_OPAQUE_HEADER)
+#    include APIARY_OPAQUE_HEADER
+#endif
+
 NB_MODULE(fixture_std_types, m) {
     nb::class_<einsums::fixture::Assembly>(m, "Assembly", R"einsums(An object that hands out its own parts, several at a time.
 

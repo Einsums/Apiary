@@ -184,10 +184,20 @@ struct arg {
 #    pragma GCC visibility pop
 #endif
 
+#if defined(APIARY_OPAQUE_HEADER)
+#    include APIARY_OPAQUE_HEADER
+#endif
+
 #include <pybind11/stl_bind.h>
 
+#ifndef APIARY_OPAQUE_F3BCEDA316AD7696 // std::vector<int>
+#    define APIARY_OPAQUE_F3BCEDA316AD7696
 PYBIND11_MAKE_OPAQUE(einsums::fixture::IntVector)
+#endif
+#ifndef APIARY_OPAQUE_D1AF1965BBCAF1F6 // std::map<std::basic_string<char>, double>
+#    define APIARY_OPAQUE_D1AF1965BBCAF1F6
 PYBIND11_MAKE_OPAQUE(einsums::fixture::Weights)
+#endif
 
 namespace apiary_opaque {
 

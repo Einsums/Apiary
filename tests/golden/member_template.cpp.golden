@@ -184,6 +184,10 @@ struct arg {
 #    pragma GCC visibility pop
 #endif
 
+#if defined(APIARY_OPAQUE_HEADER)
+#    include APIARY_OPAQUE_HEADER
+#endif
+
 #if defined(APIARY_FREE_THREADED)
 #    define APIARY_DETAIL_MODULE_GIL py::mod_gil_not_used()
 #else

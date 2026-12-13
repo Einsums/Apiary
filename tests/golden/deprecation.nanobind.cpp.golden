@@ -243,6 +243,10 @@ E &&canonical_flag_members(E &&flag) {
 } // namespace apiary_nb
 } // namespace
 
+#if defined(APIARY_OPAQUE_HEADER)
+#    include APIARY_OPAQUE_HEADER
+#endif
+
 namespace apiary_deprecated {
 
 inline void warn(char const *message) {

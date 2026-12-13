@@ -237,6 +237,10 @@ E &&canonical_flag_members(E &&flag) {
 } // namespace apiary_nb
 } // namespace
 
+#if defined(APIARY_OPAQUE_HEADER)
+#    include APIARY_OPAQUE_HEADER
+#endif
+
 #include <nanobind/trampoline.h>
 
 NB_MODULE(fixture_trampolines, m) {

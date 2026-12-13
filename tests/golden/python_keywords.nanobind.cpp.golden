@@ -237,6 +237,10 @@ E &&canonical_flag_members(E &&flag) {
 } // namespace apiary_nb
 } // namespace
 
+#if defined(APIARY_OPAQUE_HEADER)
+#    include APIARY_OPAQUE_HEADER
+#endif
+
 NB_MODULE(fixture_python_keywords, m) {
     nb::enum_<einsums::fixture::Verdict>(m, "Verdict")
         .value("None_", einsums::fixture::Verdict::None)

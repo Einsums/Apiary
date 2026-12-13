@@ -237,6 +237,10 @@ E &&canonical_flag_members(E &&flag) {
 } // namespace apiary_nb
 } // namespace
 
+#if defined(APIARY_OPAQUE_HEADER)
+#    include APIARY_OPAQUE_HEADER
+#endif
+
 NB_MODULE(fixture_default_args, m) {
     nb::enum_<einsums::fixture::Layout>(m, "Layout", R"einsums(A scoped enum at namespace scope, for the non-nested comparison.)einsums")
         .value("RowMajor", einsums::fixture::Layout::RowMajor, R"einsums(C order.)einsums")

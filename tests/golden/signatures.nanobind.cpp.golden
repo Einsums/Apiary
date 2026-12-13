@@ -237,6 +237,10 @@ E &&canonical_flag_members(E &&flag) {
 } // namespace apiary_nb
 } // namespace
 
+#if defined(APIARY_OPAQUE_HEADER)
+#    include APIARY_OPAQUE_HEADER
+#endif
+
 NB_MODULE(fixture_signatures, m) {
     nb::class_<einsums::fixture::Vec>(m, "Vec")
         .def(nb::init<double, double>(), nb::arg(), nb::arg(),

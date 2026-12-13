@@ -72,6 +72,13 @@ llvm::cl::opt<std::string> g_stub_output("stub-output",
                                                         "the stub is written here. Without --stub-output no stub is produced."),
                                          llvm::cl::cat(g_tool_category), llvm::cl::init(""));
 
+llvm::cl::opt<std::string>
+    g_opaque_output("opaque-output",
+                    llvm::cl::desc("Path to write the header that makes the module's opaque containers (APIARY_OPAQUE) opaque, "
+                                   "for every binding TU of the extension to include. apiary_aggregate_extension gathers "
+                                   "these and defines APIARY_OPAQUE_HEADER; a module with none writes an empty header."),
+                    llvm::cl::cat(g_tool_category), llvm::cl::init(""));
+
 llvm::cl::opt<bool> g_dump_ir("dump-ir", llvm::cl::desc("Write the parsed IR, for debugging apiary, instead of a binding."),
                               llvm::cl::cat(g_tool_category), llvm::cl::init(false));
 
@@ -430,11 +437,12 @@ bool options_fit_mode(std::string_view mode) {
         llvm::cl::Option const       &option;
         std::vector<std::string_view> modes; // "" is the binding
     };
-    std::array<Use, 10> const uses{{
+    std::array<Use, 11> const uses{{
         {"output", g_output_path, {"", "dump-ir", "emit-docs-json", "emit-cpp-docs-json"}},
         {"module", g_module_name, {"", "emit-docs-json", "emit-cpp-docs-json", "report-defs"}},
         {"target", g_target, {"", "report-defs"}},
         {"stub-output", g_stub_output, {""}},
+        {"opaque-output", g_opaque_output, {""}},
         {"num-tu", g_num_tu, {""}},
         {"no-format", g_no_format, {""}},
         {"allow-empty", g_allow_empty, {""}},
@@ -716,6 +724,9 @@ int main(int argc, char const **argv) {
         apiary::PyiOptions stub_opts;
         stub_opts.banner = "module: " + std::string{g_module_name};
         pending.push_back({g_stub_output, apiary::emit_pyi(g_module, stub_opts)});
+    }
+    if (!g_opaque_output.empty()) {
+        pending.push_back({g_opaque_output, apiary::emit_opaque_header(g_module, opts)});
     }
 
     // Decide BEFORE writing. Emission is where the emitters report what they

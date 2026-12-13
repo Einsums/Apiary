@@ -184,6 +184,10 @@ struct arg {
 #    pragma GCC visibility pop
 #endif
 
+#if defined(APIARY_OPAQUE_HEADER)
+#    include APIARY_OPAQUE_HEADER
+#endif
+
 #include <string>
 
 namespace apiary_object {

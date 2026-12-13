@@ -62,6 +62,19 @@ struct EmitOptions {
 /// @return The emitted C++ binding source, clang-formatted unless `opts.format` is false.
 std::string emit(Module const &module_, EmitOptions const &opts);
 
+/// @brief The header that makes this module's opaque containers opaque.
+///
+/// Every binding TU of an extension has to agree on which containers are
+/// opaque. apiary_aggregate_extension gathers these headers, one per module,
+/// into one it defines as ``APIARY_OPAQUE_HEADER`` for the extension, and each
+/// binding TU includes that before its own declarations. A module with no
+/// opaque container writes a header with nothing in it.
+///
+/// @param module_ The IR module.
+/// @param opts Emit configuration: the target and the source includes.
+/// @return The header's text.
+std::string emit_opaque_header(Module const &module_, EmitOptions const &opts);
+
 /// @brief One generated shard: its output path and its contents (formatted unless `EmitOptions::format` is false).
 struct ShardFile {
     std::string path;

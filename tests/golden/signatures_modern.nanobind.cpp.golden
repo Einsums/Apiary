@@ -237,6 +237,10 @@ E &&canonical_flag_members(E &&flag) {
 } // namespace apiary_nb
 } // namespace
 
+#if defined(APIARY_OPAQUE_HEADER)
+#    include APIARY_OPAQUE_HEADER
+#endif
+
 NB_MODULE(fixture_signatures_modern, m) {
     m.def("total", static_cast<double (*)(double const *, int)>(&einsums::fixture::total<double>), nb::arg("values").none(),
           nb::arg("count"), R"einsums(Constrained via a terse template-parameter. The constraint belongs in the

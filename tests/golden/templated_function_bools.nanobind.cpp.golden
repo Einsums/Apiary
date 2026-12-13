@@ -237,6 +237,10 @@ E &&canonical_flag_members(E &&flag) {
 } // namespace apiary_nb
 } // namespace
 
+#if defined(APIARY_OPAQUE_HEADER)
+#    include APIARY_OPAQUE_HEADER
+#endif
+
 NB_MODULE(fixture_templated_function_bools, m) {
     m.def("apply", apiary_nb::adapt([](float const x, einsums::fixture::Box<float> &b, bool trans_a, bool trans_b) -> float {
               if (!trans_a && !trans_b) {
