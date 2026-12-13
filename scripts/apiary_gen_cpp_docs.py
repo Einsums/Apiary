@@ -26,14 +26,15 @@ rendered in one of two layouts:
 
 Compile flags are taken from a representative ``apiary`` codegen
 command already present in the build's ``build.ninja``: the one for the
-register function ``--flags-from`` names (by default Einsums' Tensor module,
-whose transitive include set covers the whole library), so the system flags
-it carries are the build's own.
+register function ``--flags-from`` names (pick one whose transitive include
+set covers the whole library), so the system flags it carries are the
+build's own.
 
 Usage::
 
     apiary_gen_cpp_docs.py --source-dir <repo> --build-dir <build> --tool <apiary> \
-                    --out-dir <dir> --modules Einsums/BLASVendor Einsums/Concepts \
+                    --out-dir <dir> --flags-from apiary_register_Tensor --module-name einsums \
+                    --modules Einsums/BLASVendor Einsums/Concepts \
                     [--layout entity --index-label-template "modules_{lib}_{module}_api" \
                      --backlink-label-template "modules_{lib}_{module}"]
 
@@ -516,12 +517,11 @@ def main() -> int:
     ap.add_argument("--exclude-header", action="append", default=[], metavar="PATH",
                     help="an include-relative header not to document, e.g. one in another language. "
                          "Repeatable.")
-    ap.add_argument("--flags-from", default="apiary_register_Tensor", metavar="REGISTER_FUNCTION",
+    ap.add_argument("--flags-from", required=True, metavar="REGISTER_FUNCTION",
                     help="the register function whose apiary command in build.ninja supplies the compile "
-                         "flags (default: %(default)s)")
-    ap.add_argument("--module-name", default="einsums",
-                    help="the --module apiary is given: the Python module the API belongs to "
-                         "(default: %(default)s)")
+                         "flags, such as one whose headers include the whole library")
+    ap.add_argument("--module-name", required=True,
+                    help="the --module apiary is given: the Python module the API belongs to")
     ap.add_argument("--report-undocumented", action="store_true",
                     help="Also collect a deduplicated punch-list of public C++ entities missing a "
                          "doc comment. Prints the sorted list to stdout and writes it to "

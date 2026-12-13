@@ -124,7 +124,8 @@ gen() {
     local out="$1"
     shift
     "${PY}" "${GEN}" --source-dir "${SRC}" --build-dir "${WORK}/build" --tool "${TOOL}" \
-        --out-dir "${out}" --modules Demo/Alpha Demo/Beta "$@" 2> "${out}.log" \
+        --out-dir "${out}" --flags-from apiary_register_Tensor --module-name demo \
+        --modules Demo/Alpha Demo/Beta "$@" 2> "${out}.log" \
         || { cat "${out}.log" >&2; fail "generator exited non-zero"; }
 }
 
@@ -251,9 +252,19 @@ if proj "${WORK}/proj-bad" --flags-from no_such_register; then
 fi
 assert_grep "no apiary command for the register function no_such_register" "${WORK}/proj-bad.log"
 if "${PY}" "${GEN}" --source-dir "${PROJ}" --build-dir "${PROJ}/build" --tool "${TOOL}" --out-dir "${WORK}/proj-bad" \
-        --include-dir include 2> "${WORK}/proj-bad.log"; then
+        --flags-from proj_register_core --module-name proj --include-dir include 2> "${WORK}/proj-bad.log"; then
     fail "an --include-dir without a LIB/MODULE name was accepted"
 fi
 assert_grep "is not LIB/MODULE=DIR" "${WORK}/proj-bad.log"
+
+# Neither the module nor the flags' source has a default: both are the project's.
+for missing in --flags-from --module-name; do
+    if [[ "${missing}" == --flags-from ]]; then args=(--module-name proj); else args=(--flags-from proj_register_core); fi
+    if "${PY}" "${GEN}" --source-dir "${PROJ}" --build-dir "${PROJ}/build" --tool "${TOOL}" \
+            --out-dir "${WORK}/proj-bad" --include-dir Proj/API=include "${args[@]}" 2> "${WORK}/proj-bad.log"; then
+        fail "a run without ${missing} was accepted"
+    fi
+    assert_grep "the following arguments are required: ${missing}" "${WORK}/proj-bad.log"
+done
 
 echo "PASS: run_gen_cpp_docs"
