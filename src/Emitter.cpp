@@ -330,6 +330,23 @@ template <typename T, typename... A> auto init() {
     return [](T *self, typename param<A>::type... a) { new (self) T(param<A>::unwrap(a)...); };
 }
 
+// Since Python 3.11 an enum.Flag's zero and multi-bit members are aliases,
+// which iterating the class and len() leave out, as pybind11's native_enum
+// has them. nanobind lists every member it adds; keep the single bits.
+template <typename E> E &&canonical_flag_members(E &&flag) {
+#if PY_VERSION_HEX >= 0x030B0000
+    nanobind::dict const members = nanobind::borrow<nanobind::dict>(nanobind::getattr(flag, "_member_map_"));
+    nanobind::list       kept;
+    for (nanobind::handle name : nanobind::borrow<nanobind::list>(nanobind::getattr(flag, "_member_names_"))) {
+        if (nanobind::cast<int>(members[name].attr("_value_").attr("bit_count")()) == 1) {
+            kept.append(name);
+        }
+    }
+    nanobind::setattr(flag, "_member_names_", kept);
+#endif
+    return static_cast<E &&>(flag);
+}
+
 } // namespace apiary_nb
 } // namespace
 
@@ -2318,8 +2335,12 @@ void emit_enum(llvm::raw_string_ostream &os, BoundEnum const &e, Backend const &
     // one where its older enum_ made a class of its own.
     // APIARY_FLAG makes it an enum.Flag instead, under both.
     bool const flag = has_directive(e, "flag");
+    // Under nanobind a flag enum's class lists only its single bits, as
+    // Python's own enum.Flag does (apiary_nb::canonical_flag_members).
+    bool const canonical = flag && b.is_nanobind();
     if (b.is_nanobind()) {
-        os << "    " << b.ns << "::enum_<" << e.qualified_name << ">(" << mod_var << ", \"" << py << "\"";
+        os << "    " << (canonical ? "apiary_nb::canonical_flag_members(" : "") << b.ns << "::enum_<" << e.qualified_name << ">(" << mod_var
+           << ", \"" << py << "\"";
         if (flag) {
             os << ", " << b.ns << "::is_flag()";
         }
@@ -2342,7 +2363,7 @@ void emit_enum(llvm::raw_string_ostream &os, BoundEnum const &e, Backend const &
     if (!b.is_nanobind()) {
         os << "        .finalize()\n";
     }
-    os << "        ;\n\n";
+    os << "        " << (canonical ? ")" : "") << ";\n\n";
 }
 
 // Walk the class tree and collect every "Class<args>" form requested by an

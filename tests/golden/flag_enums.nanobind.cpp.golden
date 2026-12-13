@@ -216,16 +216,35 @@ auto init() {
     return [](T *self, typename param<A>::type... a) { new (self) T(param<A>::unwrap(a)...); };
 }
 
+// Since Python 3.11 an enum.Flag's zero and multi-bit members are aliases,
+// which iterating the class and len() leave out, as pybind11's native_enum
+// has them. nanobind lists every member it adds; keep the single bits.
+template <typename E>
+E &&canonical_flag_members(E &&flag) {
+#if PY_VERSION_HEX >= 0x030B0000
+    nanobind::dict const members = nanobind::borrow<nanobind::dict>(nanobind::getattr(flag, "_member_map_"));
+    nanobind::list       kept;
+    for (nanobind::handle name : nanobind::borrow<nanobind::list>(nanobind::getattr(flag, "_member_names_"))) {
+        if (nanobind::cast<int>(members[name].attr("_value_").attr("bit_count")()) == 1) {
+            kept.append(name);
+        }
+    }
+    nanobind::setattr(flag, "_member_names_", kept);
+#endif
+    return static_cast<E &&>(flag);
+}
+
 } // namespace apiary_nb
 } // namespace
 
 NB_MODULE(fixture_flag_enums, m) {
-    nb::enum_<einsums::fixture::Access>(m, "Access", nb::is_flag(), R"einsums(What a handle may do.)einsums")
-        .value("Empty", einsums::fixture::Access::Empty)
-        .value("Read", einsums::fixture::Access::Read)
-        .value("Write", einsums::fixture::Access::Write)
-        .value("Execute", einsums::fixture::Access::Execute)
-        .value("All", einsums::fixture::Access::All, R"einsums(Every permission.)einsums");
+    apiary_nb::canonical_flag_members(
+        nb::enum_<einsums::fixture::Access>(m, "Access", nb::is_flag(), R"einsums(What a handle may do.)einsums")
+            .value("Empty", einsums::fixture::Access::Empty)
+            .value("Read", einsums::fixture::Access::Read)
+            .value("Write", einsums::fixture::Access::Write)
+            .value("Execute", einsums::fixture::Access::Execute)
+            .value("All", einsums::fixture::Access::All, R"einsums(Every permission.)einsums"));
 
     nb::enum_<einsums::fixture::Color>(m, "Color", R"einsums(Not a flag enum: still an enum.Enum.)einsums")
         .value("Red", einsums::fixture::Color::Red)
@@ -233,11 +252,12 @@ NB_MODULE(fixture_flag_enums, m) {
 
     {
         auto cls = nb::class_<einsums::fixture::Stream>(m, "Stream");
-        nb::enum_<einsums::fixture::Stream::Mode>(cls, "Mode", nb::is_flag(), R"einsums(How a stream is opened.)einsums")
-            .value("In", einsums::fixture::Stream::Mode::In)
-            .value("Out", einsums::fixture::Stream::Mode::Out)
-            .value("Binary", einsums::fixture::Stream::Mode::Binary)
-            .export_values();
+        apiary_nb::canonical_flag_members(
+            nb::enum_<einsums::fixture::Stream::Mode>(cls, "Mode", nb::is_flag(), R"einsums(How a stream is opened.)einsums")
+                .value("In", einsums::fixture::Stream::Mode::In)
+                .value("Out", einsums::fixture::Stream::Mode::Out)
+                .value("Binary", einsums::fixture::Stream::Mode::Binary)
+                .export_values());
 
         cls.def(nb::init<einsums::fixture::Stream::Mode>(), nb::arg("mode") = einsums::fixture::Stream::In)
             .def_rw("mode", &einsums::fixture::Stream::mode);
