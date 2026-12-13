@@ -1616,8 +1616,6 @@ bool holds_nested_classes(BoundClass const &cls) {
     return scopes_nested_enums(cls) && !cls.is_template;
 }
 
-// `depth` is how deeply this class is nested inside the class blocks being
-// written, which names the variable its block holds the class object in.
 // The trampoline of an APIARY_TRAMPOLINE class (see prepare_trampolines): a
 // local class overriding each of `overrides` to call the Python subclass's
 // method when it has one, and the C++ one (or, for a pure virtual, an error)
@@ -1665,6 +1663,15 @@ void emit_trampoline(llvm::raw_string_ostream &os, std::string const &concrete_t
     os << "    };\n";
 }
 
+// The spelling of a class template's instantiation, or of a base naming one,
+// with the spaces taken out so either side's spacing matches.
+std::string instantiation_key(std::string spelling) {
+    spelling.erase(std::remove(spelling.begin(), spelling.end(), ' '), spelling.end());
+    return spelling;
+}
+
+// `depth` is how deeply this class is nested inside the class blocks being
+// written, which names the variable its block holds the class object in.
 void emit_class_body(llvm::raw_string_ostream &os, BoundClass const &cls, std::string const &concrete_type, std::string const &py_name,
                      std::unordered_set<std::string> const &bound_class_names, TemplateArgBindings const &arg_bindings, Backend const &b,
                      std::string const &mod_var, int depth = 0) {
@@ -1688,17 +1695,19 @@ void emit_class_body(llvm::raw_string_ostream &os, BoundClass const &cls, std::s
         }
     }
 
+    // The bound bases. A specialization of a class template is one only when
+    // the module binds that instantiation: another has no Python type, and
+    // naming it fails the import. Inside a class template the base is spelled
+    // through the template's parameters, so put this instantiation's in.
     std::vector<std::string> bases;
     if (!v.has("no_bases")) {
-        for (std::string const &base : cls.bases) {
-            // Strip any template arguments so ``Foo<T>`` matches ``Foo``
-            // in the bound set. Bases of templated classes show up here
-            // as ``ns::Bar<...>`` while the bound entry is ``ns::Bar``.
-            std::string base_key = base;
-            if (auto angle = base_key.find('<'); angle != std::string::npos) {
-                base_key = base_key.substr(0, angle);
+        for (std::string const &written : cls.bases) {
+            std::string const base  = substitute_template_params(written, arg_bindings);
+            std::size_t const angle = base.find('<');
+            if (bound_class_names.count(base.substr(0, angle)) == 0U) {
+                continue;
             }
-            if (bound_class_names.count(base_key) != 0U) {
+            if (angle == std::string::npos || bound_class_names.count(instantiation_key(base)) != 0U) {
                 bases.push_back(base);
             }
         }
@@ -3014,6 +3023,27 @@ void collect_nested_classes(BoundClass const &cls, std::vector<NestedClass> &out
     }
 }
 
+// The classes a base may name and still be a Python base: every bound class's
+// qualified name, nested ones included, and each class template
+// instantiation's spelling (instantiation_key), since only a specialization
+// the module binds is registered.
+std::unordered_set<std::string> bound_class_names_of(Module const &module_, std::vector<NestedClass> const &nested) {
+    std::unordered_set<std::string> out;
+    auto const                      add = [&](BoundClass const &cls) {
+        out.insert(cls.qualified_name);
+        for (auto const &inst : cls.instantiations) {
+            out.insert(instantiation_key(cls.qualified_name + "<" + inst.type_args + ">"));
+        }
+    };
+    for (auto const &c : module_.classes) {
+        add(c);
+    }
+    for (NestedClass const &n : nested) {
+        add(*n.cls);
+    }
+    return out;
+}
+
 // ---- clang-format integration --------------------------------------------
 
 std::string format_cpp(std::string const &source, llvm::StringRef path_hint) {
@@ -3608,15 +3638,11 @@ std::string emit(Module const &module_, EmitOptions const &opts) {
     // filter cls.bases to only those that are themselves being bound.
     // Includes nested classes since they're emitted as top-level
     // py::class_<> too.
-    std::unordered_set<std::string> bound_class_names;
-    std::vector<NestedClass>        all_nested_classes;
+    std::vector<NestedClass> all_nested_classes;
     for (auto const &c : module_.classes) {
-        bound_class_names.insert(c.qualified_name);
         collect_nested_classes(c, all_nested_classes);
     }
-    for (NestedClass const &n : all_nested_classes) {
-        bound_class_names.insert(n.cls->qualified_name);
-    }
+    std::unordered_set<std::string> const bound_class_names = bound_class_names_of(module_, all_nested_classes);
 
     // Collect every submodule path referenced by any annotated entity
     // (and its parents — "tensor.algebra" requires "tensor" too).
@@ -3812,15 +3838,11 @@ void collect_class_units(BoundClass const &cls, std::unordered_set<std::string> 
 std::vector<BodyUnit> collect_body_units(Module const &module_, Backend const &b) {
     std::vector<BodyUnit> units;
 
-    std::unordered_set<std::string> bound_class_names;
-    std::vector<NestedClass>        all_nested_classes;
+    std::vector<NestedClass> all_nested_classes;
     for (auto const &c : module_.classes) {
-        bound_class_names.insert(c.qualified_name);
         collect_nested_classes(c, all_nested_classes);
     }
-    for (NestedClass const &n : all_nested_classes) {
-        bound_class_names.insert(n.cls->qualified_name);
-    }
+    std::unordered_set<std::string> const bound_class_names = bound_class_names_of(module_, all_nested_classes);
 
     auto add_enum_unit = [&](BoundEnum const &e) {
         if (is_hidden(e)) {
