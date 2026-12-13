@@ -1815,6 +1815,11 @@ void emit_class_body(std::ostringstream &os, BoundClass const &cls, ClassEmissio
                                               ce.tparam_names, ce.tparam_values, names);
         if (f.is_static) {
             os << "    " << py_name_for(f) << ": ClassVar[" << py_type << "]\n";
+        } else if (has_directive(f.directives, "readonly") || f.is_const) {
+            // Bound read-only (def_readonly), as Emitter.cpp binds a const
+            // member or an APIARY_READONLY one: assigning to it raises.
+            os << "    @property\n";
+            os << "    def " << py_name_for(f) << "(self) -> " << py_type << ": ...\n";
         } else {
             os << "    " << py_name_for(f) << ": " << py_type << "\n";
         }
@@ -2293,6 +2298,7 @@ void emit_opaque(std::ostringstream &os, BoundOpaque const &o, NameMap const &na
            << "    def __setitem__(self, index: slice, value: Iterable[" << value << "]) -> None: ...\n"
            << "    def __delitem__(self, index: int | slice) -> None: ...\n"
            << "    def __len__(self) -> int: ...\n"
+           << "    def __bool__(self) -> bool: ...\n"
            << "    def insert(self, index: int, value: " << value << ") -> None: ...\n\n";
         return;
     }
@@ -2307,7 +2313,8 @@ void emit_opaque(std::ostringstream &os, BoundOpaque const &o, NameMap const &na
        << "    def __setitem__(self, key: " << key << ", value: " << value << ") -> None: ...\n"
        << "    def __delitem__(self, key: " << key << ") -> None: ...\n"
        << "    def __iter__(self) -> Iterator[" << key << "]: ...\n"
-       << "    def __len__(self) -> int: ...\n\n";
+       << "    def __len__(self) -> int: ...\n"
+       << "    def __bool__(self) -> bool: ...\n\n";
 }
 
 // ── Top-level enum emission ─────────────────────────────────────────────
@@ -2319,6 +2326,14 @@ void emit_enum(std::ostringstream &os, BoundEnum const &e, std::string const &in
     os << indent << "class " << py_name_for(e) << (has_directive(e.directives, "flag") ? "(enum.Flag):\n" : "(enum.Enum):\n");
     for (auto const &v : e.enumerators) {
         os << indent << "    " << (v.py_name.empty() ? v.name : v.py_name) << " = " << v.value << "\n";
+    }
+    // The binding exports an unscoped enum's values into the enclosing scope
+    // (export_values), as C++ does; the stub names them there too.
+    if (!e.is_scoped) {
+        for (auto const &v : e.enumerators) {
+            std::string const name = v.py_name.empty() ? v.name : v.py_name;
+            os << indent << name << " = " << py_name_for(e) << "." << name << "\n";
+        }
     }
     os << "\n";
 }

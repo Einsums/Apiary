@@ -27,6 +27,9 @@ class Stream:
         In = 1
         Out = 2
         Binary = 8
+    In = Mode.In
+    Out = Mode.Out
+    Binary = Mode.Binary
 
     mode: Stream.Mode
     def __init__(self, mode: Stream.Mode = Stream.Mode.In) -> None: ...

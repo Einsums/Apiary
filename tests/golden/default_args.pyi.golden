@@ -18,6 +18,8 @@ class Layout(enum.Enum):
 class Order(enum.Enum):
     Ascending = 0
     Descending = 1
+Ascending = Order.Ascending
+Descending = Order.Descending
 
 class Solver:
     """Owns a nested enum used as a default argument below."""

@@ -19,6 +19,9 @@ class Severity(enum.Enum):
     Info = 0
     Warning = 1
     Error = 2
+Info = Severity.Info
+Warning = Severity.Warning
+Error = Severity.Error
 
 class Engine:
     class State(enum.Enum):

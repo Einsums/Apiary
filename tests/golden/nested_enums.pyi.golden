@@ -29,6 +29,8 @@ class Transform:
     class Order(enum.Enum):
         Forward = 0
         Backward = 1
+    Forward = Order.Forward
+    Backward = Order.Backward
 
     kind: Transform.Kind
     def __init__(self, kind: Transform.Kind = Transform.Kind.Similarity, order: Transform.Order = Transform.Order.Forward) -> None: ...

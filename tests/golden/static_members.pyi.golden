@@ -16,7 +16,8 @@ class Config:
     max_rank: ClassVar[int]
     scale: ClassVar[float]
     tolerance: ClassVar[float]
-    id: int
+    @property
+    def id(self) -> int: ...
     value: int
     def __init__(self) -> None: ...
 
