@@ -84,8 +84,11 @@ readonly RUNTIME="${SRC}/tests/runtime"
     || { cat "${WORK}/build.log" >&2; fail "build"; }
 
 # 1. One name per fixture.
+# Each line's carriage return is dropped: on Windows the file has them, and
+# read keeps one as part of the path.
 fixtures=()
 while IFS= read -r line; do
+    line="${line%$'\r'}"
     [[ -n "${line}" ]] && fixtures+=("${line}")
 done <"${BIN}/fixtures.txt"
 "${PY}" "${RUNTIME}/check_unique_names.py" "${PREFIX}/bin/apiary" "${PREFIX}/include" ${fixtures[@]+"${fixtures[@]}"} \
