@@ -1646,11 +1646,11 @@ void emit_class_body(std::ostringstream &os, BoundClass const &cls, ClassEmissio
         wrote_anything = true;
     }
 
-    // Constructors → __init__
-    bool const has_multiple_ctors =
-        std::count_if(cls.ctors.begin(), cls.ctors.end(), [](BoundMethod const &c) { return !is_hidden(c) && !c.is_deleted; }) > 1;
+    // Constructors → __init__, as the binding has them.
+    auto const bound = [&](BoundMethod const &c) { return !is_hidden(c) && !c.is_deleted && !left_out_by_nocopy_nomove(cls, c); };
+    bool const has_multiple_ctors = std::count_if(cls.ctors.begin(), cls.ctors.end(), bound) > 1;
     for (auto const &ctor : cls.ctors) {
-        if (is_hidden(ctor) || ctor.is_deleted) {
+        if (!bound(ctor)) {
             continue;
         }
         if (has_multiple_ctors) {

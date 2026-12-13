@@ -816,9 +816,12 @@ void filter_parameters(std::vector<BoundClass> &classes, UnbindableParameters co
         if (cls.is_external) {
             continue;
         }
+        // A deleted constructor, or one APIARY_NOCOPY or APIARY_NOMOVE leaves
+        // out, is never bound, so its parameters need no conversion.
         auto const refuse = [&](std::vector<BoundMethod> &methods, std::string const &what) {
-            auto const drop = std::remove_if(methods.begin(), methods.end(),
-                                             [&](BoundMethod const &m) { return !m.is_deleted && check.refuse(m, m.params, what); });
+            auto const drop = std::remove_if(methods.begin(), methods.end(), [&](BoundMethod const &m) {
+                return !m.is_deleted && !left_out_by_nocopy_nomove(cls, m) && check.refuse(m, m.params, what);
+            });
             methods.erase(drop, methods.end());
         };
         refuse(cls.ctors, "the constructor");

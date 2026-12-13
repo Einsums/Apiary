@@ -1836,21 +1836,10 @@ void emit_class_body(llvm::raw_string_ostream &os, BoundClass const &cls, std::s
     }
     os << "\n";
 
-    // Constructors. Skip if the class is marked @nocopy / @nomove and the
-    // ctor would be the implicit copy/move; the simple heuristic here is
-    // arity + first-param-type-equals-class-ref. Phase 8 polishes this.
-    bool const skip_copy = v.has("nocopy");
-    bool const skip_move = v.has("nomove");
+    // Constructors, less the copy constructor under APIARY_NOCOPY and the
+    // move constructor under APIARY_NOMOVE.
     for (auto const &ctor : cls.ctors) {
-        if (is_hidden(ctor) || ctor.is_deleted) {
-            continue;
-        }
-        if (skip_copy && ctor.params.size() == 1 && ctor.params.front().type.find(cls.qualified_name) != std::string::npos &&
-            ctor.params.front().type.find("const ") != std::string::npos) {
-            continue;
-        }
-        if (skip_move && ctor.params.size() == 1 && ctor.params.front().type.find(cls.qualified_name) != std::string::npos &&
-            ctor.params.front().type.find("&&") != std::string::npos) {
+        if (is_hidden(ctor) || ctor.is_deleted || left_out_by_nocopy_nomove(cls, ctor)) {
             continue;
         }
 

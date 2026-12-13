@@ -250,6 +250,12 @@ struct BoundMethod : BoundEntityCommon {
     bool                     is_pure_virtual = false;
     /// True if this method is a constructor.
     bool                     is_constructor  = false;
+    /// True for a copy constructor, as Clang decides it: ``T(T const &)``,
+    /// ``T(T &)``, and either with defaulted further parameters.
+    bool is_copy_constructor = false;
+    /// True for a move constructor, as Clang decides it: ``T(T &&)``, and
+    /// with defaulted further parameters.
+    bool is_move_constructor = false;
     /// True if this method is a destructor.
     bool                     is_destructor   = false;
     /// True for a conversion operator (``operator bool()``). Clang does not
@@ -712,5 +718,13 @@ EntityCounts count_entities(Module const &module_);
 /// @param e A deprecated entity (``e.deprecated`` is set).
 /// @return The message.
 std::string deprecation_message(BoundEntityCommon const &e);
+
+/// @brief Whether the class's APIARY_NOCOPY or APIARY_NOMOVE leaves this
+///        constructor out of the binding, and so out of the stub.
+/// @param cls The class @p ctor belongs to.
+/// @param ctor One of @p cls's constructors.
+/// @return True for a copy constructor under APIARY_NOCOPY, or a move
+///         constructor under APIARY_NOMOVE.
+bool left_out_by_nocopy_nomove(BoundClass const &cls, BoundMethod const &ctor);
 
 } // namespace apiary

@@ -1654,6 +1654,10 @@ bool Visitor::VisitCXXMethodDecl(clang::CXXMethodDecl *decl) {
     method.is_virtual            = decl->isVirtual();
     method.is_pure_virtual       = decl->isPureVirtual();
     method.is_constructor        = clang::isa<clang::CXXConstructorDecl>(decl);
+    if (auto const *ctor = clang::dyn_cast<clang::CXXConstructorDecl>(decl)) {
+        method.is_copy_constructor = ctor->isCopyConstructor();
+        method.is_move_constructor = ctor->isMoveConstructor();
+    }
     method.is_destructor         = clang::isa<clang::CXXDestructorDecl>(decl);
     method.is_operator           = decl->isOverloadedOperator();
     method.is_conversion         = clang::isa<clang::CXXConversionDecl>(decl);

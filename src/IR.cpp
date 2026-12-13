@@ -5,7 +5,9 @@
 
 #include "IR.hpp"
 
+#include <algorithm>
 #include <string>
+#include <string_view>
 
 #include "llvm/Support/raw_ostream.h"
 
@@ -201,6 +203,13 @@ void count_class(BoundClass const &cls, EntityCounts &out) {
 }
 
 } // namespace
+
+bool left_out_by_nocopy_nomove(BoundClass const &cls, BoundMethod const &ctor) {
+    auto const has = [&](std::string_view name) {
+        return std::any_of(cls.directives.begin(), cls.directives.end(), [&](Directive const &d) { return d.name == name; });
+    };
+    return (ctor.is_copy_constructor && has("nocopy")) || (ctor.is_move_constructor && has("nomove"));
+}
 
 std::string deprecation_message(BoundEntityCommon const &e) {
     if (e.deprecated && !e.deprecated->empty()) {

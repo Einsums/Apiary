@@ -79,6 +79,7 @@ readonly CASES=(
     "fixture_python_keywords|python_keywords.hpp|python_keywords.cpp.golden"
     "fixture_pickling|pickling.hpp|pickling.cpp.golden"
     "fixture_trampolines|trampolines.hpp|trampolines.cpp.golden"
+    "fixture_copy_move|copy_move.hpp|copy_move.cpp.golden"
 )
 
 # Run apiary over one fixture, writing the generated TU to $1.
