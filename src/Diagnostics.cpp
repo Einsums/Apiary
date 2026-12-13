@@ -40,7 +40,8 @@ struct Check {
 std::vector<Check> &registry() {
     static std::vector<Check> checks = {
         {"moved-from-self", Severity::Warning, "an rvalue-qualified method, bound through a lambda that moves from the object"},
-        {"unrepresentable-pack", Severity::Warning, "a parameter pack that survived expansion, so a '...' reached the output"},
+        // An error: the '...' makes the generated code fail to compile.
+        {"unrepresentable-pack", Severity::Error, "a parameter pack that survived expansion, so a '...' reached the output"},
         // An error, not a warning: the entity is DROPPED, and a build that quietly
         // lacks a function the source asked for is worse than one that stops.
         {"invalid-python-name", Severity::Error, "a binding name that is not a Python identifier; nothing is bound"},

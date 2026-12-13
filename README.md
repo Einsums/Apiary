@@ -405,14 +405,12 @@ each means. Severity is per check and settable, so a project can ratchet:
 ```bash
 apiary --list-diagnostics
 apiary --diagnostic=skipped-entity=note ...      # opt in to an off-by-default check
-apiary --diagnostic=unrepresentable-pack=error ...  # pin one, once it is clean
+apiary --diagnostic=moved-from-self=error ...    # pin one, once it is clean
 apiary --werror ...                              # promote every warning
 ```
 
-They default to `warning` rather than `error` on purpose. Each describes output
-that is already wrong, but apiary has always accepted these inputs and emitted
-*something* for them; failing the build on day one would break consumers on
-behavior they have been living with. Fix, then pin.
+A check whose output would not compile or import, or would lack what the source asked for, is an error.
+`moved-from-self` is a warning: its binding works, but leaves the Python object moved-from after the call.
 
 `--diagnostic` is validated before any work starts, so a typo in a check id or
 severity exits 2 without writing a file. A run that emitted under a policy the
