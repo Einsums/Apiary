@@ -878,8 +878,9 @@ clang::TemplateParameterList const *class_template_params(clang::CXXRecordDecl c
 }
 
 // Qualified base-class names in declaration order (public bases only —
-// pybind11 multiple-inheritance binding works on public bases).
-std::vector<std::string> collect_bases(clang::CXXRecordDecl const *decl, clang::ASTContext const &ctx) {
+// pybind11 multiple-inheritance binding works on public bases), as written
+// or, with `canonical`, with their types canonical.
+std::vector<std::string> collect_bases(clang::CXXRecordDecl const *decl, clang::ASTContext const &ctx, bool canonical = false) {
     std::vector<std::string> bases;
     if (!decl->hasDefinition()) {
         return bases;
@@ -888,7 +889,7 @@ std::vector<std::string> collect_bases(clang::CXXRecordDecl const *decl, clang::
         if (base.getAccessSpecifier() != clang::AS_public) {
             continue;
         }
-        bases.push_back(translate_type(base.getType(), ctx));
+        bases.push_back(translate_type(canonical ? base.getType().getCanonicalType() : base.getType(), ctx));
     }
     return bases;
 }
@@ -1577,6 +1578,7 @@ bool Visitor::TraverseCXXRecordDecl(clang::CXXRecordDecl *decl) {
     cls.template_param_decls = template_param_decls(class_template_params(decl), _context);
     cls.requires_clause      = requires_clause_of(class_template_params(decl), _context);
     cls.bases                = collect_bases(decl, _context);
+    cls.bases_canonical      = collect_bases(decl, _context, /*canonical=*/true);
     cls.is_final             = decl->hasAttr<clang::FinalAttr>();
     if (_docs_mode) {
         report_references(class_template_params(decl), decl);

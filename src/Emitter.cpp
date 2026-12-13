@@ -1773,18 +1773,12 @@ void emit_class_body(llvm::raw_string_ostream &os, BoundClass const &cls, std::s
     bool const        block = !scoped_enums.empty() || !held_classes.empty();
     std::string const var   = depth == 0 ? std::string{"cls"} : "cls" + std::to_string(depth);
 
-    // APIARY_TRAMPOLINE: the class's own exposed virtuals, made concrete for
-    // this instantiation, and those it inherits (prepare_trampolines). The
-    // trampoline is a local class, so the class goes in a block either way.
+    // APIARY_TRAMPOLINE: the class's own exposed virtuals and those it
+    // inherits (prepare_trampolines), made concrete for this instantiation.
+    // The trampoline is a local class, so the class goes in a block either way.
     bool const trampoline = v.has("trampoline");
     if (trampoline) {
-        std::vector<BoundMethod> overrides;
-        for (BoundMethod m : cls.methods) {
-            DirectiveView const mv(m.directives);
-            if (!m.is_virtual || m.is_static || m.is_destructor || m.specifiers.is_final || is_hidden(m) || mv.has("getter") ||
-                mv.has("setter")) {
-                continue;
-            }
+        auto const make_concrete = [&](BoundMethod m) {
             m.return_type = concrete(substitute_template_params(m.return_type, arg_bindings));
             for (BoundParam &p : m.params) {
                 p.type = concrete(substitute_template_params(p.type, arg_bindings));
@@ -1792,9 +1786,20 @@ void emit_class_body(llvm::raw_string_ostream &os, BoundClass const &cls, std::s
             if (!m.specifiers.noexcept_spec.empty()) {
                 m.specifiers.noexcept_spec = concrete(substitute_template_params(m.specifiers.noexcept_spec, arg_bindings));
             }
-            overrides.push_back(std::move(m));
+            return m;
+        };
+        std::vector<BoundMethod> overrides;
+        for (BoundMethod const &m : cls.methods) {
+            DirectiveView const mv(m.directives);
+            if (!m.is_virtual || m.is_static || m.is_destructor || m.specifiers.is_final || is_hidden(m) || mv.has("getter") ||
+                mv.has("setter")) {
+                continue;
+            }
+            overrides.push_back(make_concrete(m));
         }
-        overrides.insert(overrides.end(), cls.inherited_virtuals.begin(), cls.inherited_virtuals.end());
+        for (BoundMethod const &m : cls.inherited_virtuals) {
+            overrides.push_back(make_concrete(m));
+        }
         os << "    {\n";
         emit_trampoline(os, concrete_type, overrides, b);
     }

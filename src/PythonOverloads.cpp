@@ -638,24 +638,142 @@ bool overridable(BoundMethod const &m) {
            !has(m, "setter");
 }
 
-// The exposed virtuals of `cls`'s bound bases that are not class templates,
-// nearest first, skipping any `seen` (overridden nearer); final ones end the
-// chain for their signature.
-// NOLINTNEXTLINE(misc-no-recursion)
-void collect_inherited(BoundClass const &cls, std::map<std::string, BoundClass *> const &classes, std::set<std::string> &seen,
-                       std::vector<BoundMethod> &out) {
-    for (std::string const &base : cls.bases) {
-        auto const it = classes.find(class_key(base));
-        if (it == classes.end() || it->second->is_template) {
+// The top-level template arguments of a spelling like ``ns::Base<double, 2>``,
+// trimmed; empty when it has none.
+std::vector<std::string> template_args_of(std::string const &spelling) {
+    std::vector<std::string> out;
+    std::size_t const        open = spelling.find('<');
+    if (open == std::string::npos || spelling.back() != '>') {
+        return out;
+    }
+    auto const trimmed = [](std::string const &s) {
+        std::size_t const b = s.find_first_not_of(' ');
+        return b == std::string::npos ? std::string{} : s.substr(b, s.find_last_not_of(' ') - b + 1);
+    };
+    int         depth = 0;
+    std::string arg;
+    for (std::size_t i = open + 1; i + 1 < spelling.size(); ++i) {
+        char const c = spelling[i];
+        if (c == '<' || c == '(' || c == '[' || c == '{') {
+            ++depth;
+        } else if (c == '>' || c == ')' || c == ']' || c == '}') {
+            --depth;
+        } else if (c == ',' && depth == 0) {
+            out.push_back(trimmed(arg));
+            arg.clear();
             continue;
         }
-        BoundClass const &b = *it->second;
-        for (BoundMethod const &m : b.methods) {
-            if (m.is_virtual && !m.is_static && !m.is_destructor && seen.insert(override_key(m)).second && overridable(m)) {
-                out.push_back(m);
+        arg += c;
+    }
+    out.push_back(trimmed(arg));
+    return out;
+}
+
+// `text` with each whole identifier in `names` replaced by its value, and,
+// when `params` is given, each ``type-parameter-0-N`` (a class template's own
+// parameter in a canonical type) by ``params[N]``. One pass, so a value that
+// names another parameter is not replaced again.
+std::string substitute_args(std::string const &text, std::map<std::string, std::string> const &names,
+                            std::vector<std::string> const *params = nullptr) {
+    static constexpr std::string_view canonical_param = "type-parameter-0-";
+    auto const                        is_start        = [](char c) { return std::isalpha(static_cast<unsigned char>(c)) != 0 || c == '_'; };
+    auto const                        is_cont         = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; };
+    std::string                       out;
+    std::size_t                       i = 0;
+    while (i < text.size()) {
+        if (params != nullptr && text.compare(i, canonical_param.size(), canonical_param) == 0) {
+            std::size_t j = i + canonical_param.size();
+            while (j < text.size() && std::isdigit(static_cast<unsigned char>(text[j])) != 0) {
+                ++j;
+            }
+            std::size_t const n = std::stoul(text.substr(i + canonical_param.size(), j - i - canonical_param.size()));
+            out += n < params->size() ? (*params)[n] : text.substr(i, j - i);
+            i = j;
+            continue;
+        }
+        if (!is_start(text[i]) || (i > 0 && is_cont(text[i - 1]))) {
+            out += text[i++];
+            continue;
+        }
+        std::size_t j = i;
+        while (j < text.size() && is_cont(text[j])) {
+            ++j;
+        }
+        std::string const word = text.substr(i, j - i);
+        auto const        it   = names.find(word);
+        out += it == names.end() ? word : it->second;
+        i = j;
+    }
+    return out;
+}
+
+// A base as the derived class spells it, written and canonical.
+struct BaseSpelling {
+    std::string written;
+    std::string canonical;
+};
+
+// The bases of `cls`, as it spells them.
+std::vector<BaseSpelling> bases_of(BoundClass const &cls) {
+    std::vector<BaseSpelling> out;
+    for (std::size_t i = 0; i < cls.bases.size(); ++i) {
+        out.push_back({cls.bases[i], i < cls.bases_canonical.size() ? cls.bases_canonical[i] : cls.bases[i]});
+    }
+    return out;
+}
+
+// The exposed virtuals of the bound bases `bases` spells, nearest first,
+// skipping any `seen` (overridden nearer); final ones end the chain for their
+// signature. A class template base's virtuals have its template arguments,
+// as `bases` spells them, put in for its parameters.
+// NOLINTNEXTLINE(misc-no-recursion)
+void collect_inherited(std::vector<BaseSpelling> const &bases, std::map<std::string, BoundClass *> const &classes,
+                       std::set<std::string> &seen, std::vector<BoundMethod> &out) {
+    for (BaseSpelling const &base : bases) {
+        auto const it = classes.find(class_key(base.written));
+        if (it == classes.end()) {
+            continue;
+        }
+        BoundClass const                  &b = *it->second;
+        std::map<std::string, std::string> written;
+        std::map<std::string, std::string> canonical;
+        std::vector<std::string>           canonical_args;
+        if (b.is_template) {
+            std::vector<std::string> const args = template_args_of(base.written);
+            canonical_args                      = template_args_of(base.canonical);
+            // A parameter pack or a defaulted argument the spelling leaves
+            // out does not line up; such a base's virtuals stay out.
+            if (args.size() != b.template_param_names.size() || canonical_args.size() != args.size()) {
+                continue;
+            }
+            for (std::size_t i = 0; i < args.size(); ++i) {
+                written.emplace(b.template_param_names[i], args[i]);
+                canonical.emplace(b.template_param_names[i], canonical_args[i]);
             }
         }
-        collect_inherited(b, classes, seen, out);
+        auto const in_written   = [&](std::string const &s) { return b.is_template ? substitute_args(s, written) : s; };
+        auto const in_canonical = [&](std::string const &s) { return b.is_template ? substitute_args(s, canonical, &canonical_args) : s; };
+        for (BoundMethod m : b.methods) {
+            if (!m.is_virtual || m.is_static || m.is_destructor) {
+                continue;
+            }
+            m.return_type           = in_written(m.return_type);
+            m.return_type_canonical = in_canonical(m.return_type_canonical);
+            for (BoundParam &p : m.params) {
+                p.type           = in_written(p.type);
+                p.type_canonical = in_canonical(p.type_canonical);
+            }
+            m.specifiers.noexcept_spec = in_written(m.specifiers.noexcept_spec);
+            if (seen.insert(override_key(m)).second && overridable(m)) {
+                out.push_back(std::move(m));
+            }
+        }
+        std::vector<BaseSpelling> next = bases_of(b);
+        for (BaseSpelling &n : next) {
+            n.written   = in_written(n.written);
+            n.canonical = in_canonical(n.canonical);
+        }
+        collect_inherited(next, classes, seen, out);
     }
 }
 
@@ -714,7 +832,7 @@ void prepare_trampolines(Module &module_) {
             }
         }
         cls->inherited_virtuals.clear();
-        collect_inherited(*cls, classes, seen, cls->inherited_virtuals);
+        collect_inherited(bases_of(*cls), classes, seen, cls->inherited_virtuals);
         auto const accessor = std::find_if(cls->methods.begin(), cls->methods.end(), [](BoundMethod const &m) {
             return m.is_pure_virtual && (has(m, "getter") || has(m, "setter"));
         });

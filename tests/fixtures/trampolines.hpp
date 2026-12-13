@@ -6,8 +6,8 @@
 // APIARY_TRAMPOLINE. Exercises: an abstract class with a pure, an ordinary and
 // a noexcept virtual, called from C++; a bound subclass without a trampoline,
 // which shares the hierarchy's holder; a trampolined grandchild that inherits
-// virtuals through it; an argument taken by rvalue reference; a holder that keeps Python objects alive from C++; and
-// a class template.
+// virtuals through it; an argument taken by rvalue reference; a holder that keeps Python objects alive from C++; a
+// class template; and virtuals inherited from a class template base, by a class and by a class template.
 
 #pragma once
 
@@ -119,5 +119,51 @@ struct APIARY_EXPOSE APIARY_TRAMPOLINE APIARY_INSTANTIATE(Dial, T(int, double)) 
 
 /// A double dial's reading at scale 2, asked from C++.
 APIARY_EXPOSE inline double sample(Dial<double> const &g) { return g.read(2.0); }
+
+/// Over a bound instantiation of Dial, which stays its Python base.
+struct APIARY_EXPOSE APIARY_TRAMPOLINE Knob : Dial<double> {
+    APIARY_EXPOSE Knob() = default;
+
+    APIARY_EXPOSE virtual int turns() const { return 0; }
+};
+
+/// A knob's turns plus its reading at scale 2, asked from C++.
+APIARY_EXPOSE inline double twist(Knob const &k) { return k.turns() + k.read(2.0); }
+
+/// A class template whose virtuals reach Python only through the trampolines
+/// of the classes derived from it; it has no instantiation of its own.
+template <typename T, int Scale>
+struct APIARY_EXPOSE Probe {
+    virtual ~Probe() = default;
+
+    APIARY_EXPOSE virtual T measure(T x) const { return x * Scale; }
+    APIARY_EXPOSE virtual std::string label() const { return "probe"; }
+    APIARY_EXPOSE virtual int channels() const = 0;
+};
+
+/// Over Probe<double, 2>, overriding two of its virtuals itself.
+struct APIARY_EXPOSE APIARY_TRAMPOLINE Thermometer : Probe<double, 2> {
+    APIARY_EXPOSE Thermometer() = default;
+
+    APIARY_EXPOSE std::string label() const override { return "thermometer"; }
+    APIARY_EXPOSE int channels() const override { return 1; }
+};
+
+/// A class template over Probe<U, 3>, which leaves its pure virtual to Python.
+template <typename U>
+struct APIARY_EXPOSE APIARY_TRAMPOLINE APIARY_INSTANTIATE(Sensor, U(float)) Sensor : Probe<U, 3> {
+    APIARY_EXPOSE Sensor() = default;
+
+    APIARY_EXPOSE U measure(U x) const override { return x; }
+};
+
+/// A thermometer's label, asked from C++.
+APIARY_EXPOSE inline std::string thermometer_label(Thermometer const &t) { return t.label(); }
+
+/// A thermometer's measure of 1.5, asked from C++.
+APIARY_EXPOSE inline double thermometer_measure(Thermometer const &t) { return t.measure(1.5); }
+
+/// A sensor's measure of 1.5 times its channel count, asked from C++.
+APIARY_EXPOSE inline float read_sensor(Sensor<float> const &s) { return s.measure(1.5F) * static_cast<float>(s.channels()); }
 
 } // namespace einsums::fixture

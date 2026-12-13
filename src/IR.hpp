@@ -450,6 +450,10 @@ struct BoundClass : BoundEntityCommon {
     bool                            is_final = false;
     /// Base class names.
     std::vector<std::string>        bases;
+    /// The same bases with their types canonical, parallel to ``bases``: a
+    /// template argument that names this class's own template parameter reads
+    /// ``type-parameter-0-N``, as it does in the canonical types of its methods.
+    std::vector<std::string> bases_canonical;
     /// Symbol IDs of the public base classes, parallel to ``bases``. Each is
     /// the base's ``c++:<USR>`` (empty when the base type has no resolvable
     /// record, e.g. a dependent or external base). Source of the docs graph's
