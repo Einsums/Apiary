@@ -5,15 +5,16 @@
 
 #include "TypeTranslator.hpp"
 
-#include "ClangCompat.hpp"
-
 #include <array>
+#include <cctype>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "ClangCompat.hpp"
 #include "clang/AST/PrettyPrinter.h"
+#include "clang/AST/RecursiveASTVisitor.h"
 
 namespace apiary {
 
@@ -29,17 +30,58 @@ clang::PrintingPolicy type_policy(clang::ASTContext const &ctx) {
     return policy;
 }
 
+// The injected class names a type uses: a class template's own name inside
+// it (``Grid`` in ``Grid operator+(Grid const &)``), at any depth.
+class InjectedClassNames : public clang::RecursiveASTVisitor<InjectedClassNames> {
+  public:
+    std::vector<clang::InjectedClassNameType const *> found;
+
+    bool VisitInjectedClassNameType(clang::InjectedClassNameType *type) {
+        found.push_back(type);
+        return true;
+    }
+};
+
+// `printed`, the spelling of `type`, with each injected class name in it
+// qualified. Clang prints one bare (``Grid<T>``) even under FullyQualifiedName,
+// which names nothing in a generated TU at global scope.
+std::string qualify_injected_class_names(std::string printed, clang::QualType type, clang::PrintingPolicy const &policy) {
+    InjectedClassNames names;
+    names.TraverseType(type);
+    auto const is_ident = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_' || c == ':'; };
+    for (clang::InjectedClassNameType const *injected : names.found) {
+        std::string const bare = clang::QualType(injected, 0).getAsString(policy);
+        std::size_t const args = bare.find('<');
+        std::string const qualified =
+            injected->getDecl()->getQualifiedNameAsString() + (args == std::string::npos ? "" : bare.substr(args));
+        if (bare == qualified) {
+            continue;
+        }
+        for (std::size_t at = printed.find(bare); at != std::string::npos; at = printed.find(bare, at)) {
+            if (at > 0 && is_ident(printed[at - 1])) {
+                at += bare.size();
+                continue;
+            }
+            printed.replace(at, bare.size(), qualified);
+            at += qualified.size();
+        }
+    }
+    return printed;
+}
+
 } // namespace
 
 std::string translate_type(clang::QualType type, clang::ASTContext const &ctx) {
-    return type.getAsString(type_policy(ctx));
+    clang::PrintingPolicy const policy = type_policy(ctx);
+    return qualify_injected_class_names(type.getAsString(policy), type, policy);
 }
 
 std::string translate_declarator(clang::QualType type, llvm::StringRef name, clang::ASTContext const &ctx) {
-    std::string              out;
-    llvm::raw_string_ostream os(out);
-    type.print(os, type_policy(ctx), name);
-    return os.str();
+    clang::PrintingPolicy const policy = type_policy(ctx);
+    std::string                 out;
+    llvm::raw_string_ostream    os(out);
+    type.print(os, policy, name);
+    return qualify_injected_class_names(os.str(), type, policy);
 }
 
 namespace {
