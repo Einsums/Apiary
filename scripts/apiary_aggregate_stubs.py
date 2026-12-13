@@ -191,10 +191,19 @@ def render_py_helpers(py_path: Path, *, package_init: bool = False) -> str:
     return ast.unparse(new_tree)
 
 
-def parse_fragment(path: Path) -> dict[str, str]:
-    """Return {submodule_name: body} for each ``# %%submodule:`` block."""
+def parse_fragment(path: Path) -> tuple[dict[str, str], list[str]]:
+    """Return {submodule_name: body} for each ``# %%submodule:`` block, and the
+    imports the fragment's header has beyond SHARED_HEADER's.
+
+    The header (the lines before the first sentinel) gives way to one shared
+    header per output, but an import the emitter adds only when a fragment
+    needs it, such as ``import types``, has to survive into each file that
+    fragment's entities land in.
+    """
     text = path.read_text(encoding="utf-8")
     blocks: dict[str, list[str]] = {}
+    imports: list[str] = []
+    shared = set(SHARED_HEADER.splitlines())
     current: str | None = None
     for line in text.splitlines(keepends=True):
         m = SENTINEL.match(line.rstrip("\n"))
@@ -203,12 +212,72 @@ def parse_fragment(path: Path) -> dict[str, str]:
             blocks.setdefault(current, [])
             continue
         if current is None:
-            # Lines before the first sentinel are the per-fragment
-            # header (imports, banner). Discarded — we emit one shared
-            # header per output.
+            stripped = line.rstrip("\n")
+            if stripped.startswith(("import ", "from ")) and stripped not in shared:
+                imports.append(stripped)
             continue
         blocks[current].append(line)
-    return {sm: "".join(lines).rstrip() + "\n" for sm, lines in blocks.items() if lines}
+    return {sm: "".join(lines).rstrip() + "\n" for sm, lines in blocks.items() if lines}, imports
+
+
+def _top_level_names(tree: ast.Module) -> set[str]:
+    names: set[str] = set()
+    for node in tree.body:
+        if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            names.add(node.name)
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            names.add(node.target.id)
+        elif isinstance(node, ast.Assign):
+            names.update(t.id for t in node.targets if isinstance(t, ast.Name))
+    return names
+
+
+def cross_submodule_imports(bodies: dict[str, str]) -> dict[str, list[str]]:
+    """The imports each submodule's stub needs for the names it uses that
+    another submodule defines.
+
+    One fragment's entities can land in several files: a function bound into
+    ``util`` that takes a class bound into ``core``. In the fragment they sat
+    side by side; split, ``util.pyi`` names a class it does not define, and a
+    type checker reads it as undefined. A name defined in more than one
+    other submodule is left alone, since there is no telling which is meant.
+    """
+    defined: dict[str, set[str]] = {}
+    used: dict[str, set[str]] = {}
+    for sub, body in bodies.items():
+        tree = ast.parse(body)
+        defined[sub] = _top_level_names(tree)
+        used[sub] = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
+    owners: dict[str, list[str]] = {}
+    for sub, names in defined.items():
+        for name in names:
+            owners.setdefault(name, []).append(sub)
+    # What the header binds stays the header's: a submodule's class of the
+    # same name must not displace it in every other file.
+    header = _top_level_names(ast.parse(SHARED_HEADER)) | {
+        (alias.asname or alias.name).split(".")[0]
+        for node in ast.parse(SHARED_HEADER).body
+        if isinstance(node, (ast.Import, ast.ImportFrom))
+        for alias in node.names
+    }
+    out: dict[str, list[str]] = {}
+    for sub in bodies:
+        wanted: dict[str, list[str]] = {}
+        for name in sorted(used[sub] - defined[sub] - header):
+            where = owners.get(name, [])
+            if len(where) == 1:
+                wanted.setdefault(where[0], []).append(name)
+        out[sub] = [f"from {relative_module(sub, target)} import {', '.join(names)}" for target, names in sorted(wanted.items())]
+    return out
+
+
+def relative_module(sub: str, target: str) -> str:
+    """How the stub of submodule `sub` names submodule `target`, relative to
+    the package, as __init__.pyi does: ``""`` is ``_core``."""
+    # A file at <pkg>/a/b.pyi, or the package <pkg>/a/b/__init__.pyi of a
+    # submodule with children, imports from its own directory with one dot
+    # and climbs a level for each further dot.
+    return "." * (1 + sub.count(".")) + (target or "_core")
 
 
 def load_overlay(overlay_path: Path) -> tuple[str, str]:
@@ -282,11 +351,17 @@ def aggregate(fragments: list[Path], pkg_dir: Path, py_helpers_dir: Path | None 
     ``.py``) still sees hand-written helpers.
     """
     by_sub: dict[str, list[str]] = {}
+    imports_of: dict[str, list[str]] = {}
     # Sorted, so the merged order does not depend on the order the build lists
     # its modules in.
     for frag in sorted(set(fragments)):
-        for sub, body in parse_fragment(frag).items():
+        blocks, imports = parse_fragment(frag)
+        for sub, body in blocks.items():
             by_sub.setdefault(sub, []).append(f"# from: {frag.name}\n{body}")
+            for line in imports:
+                if line not in imports_of.setdefault(sub, []):
+                    imports_of[sub].append(line)
+    cross = cross_submodule_imports({sub: "\n".join(parts) for sub, parts in by_sub.items()})
 
     # Optional consumer-provided overlay for members installed at runtime
     # (invisible to the C++ codegen): module-level functions for __init__.pyi,
@@ -321,7 +396,10 @@ def aggregate(fragments: list[Path], pkg_dir: Path, py_helpers_dir: Path | None 
     for sub in [""] * ("" in by_sub) + sorted(named | packages):
         parts = by_sub.get(sub, [])
         out_path = pkg_dir / "_core.pyi" if sub == "" else stub_path(sub)
-        text = SHARED_HEADER + "\n".join(parts).rstrip() + "\n" if parts else SHARED_HEADER
+        header = SHARED_HEADER
+        if extra := imports_of.get(sub, []) + cross.get(sub, []):
+            header = SHARED_HEADER.rstrip("\n") + "\n" + "\n".join(extra) + "\n\n"
+        text = header + "\n".join(parts).rstrip() + "\n" if parts else SHARED_HEADER
         # Hand-written helper modules only exist for named submodules
         # (graph.py, …) - there is no top-level package helper
         # that needs to merge into _core.pyi.

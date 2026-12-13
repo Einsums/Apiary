@@ -56,8 +56,18 @@ fragment demo_b "# %%submodule: " "class B: ..."
 # has two levels of packages that hold nothing but the path to it.
 fragment demo_c "# %%submodule: solo" "class C: ..." \
     "# %%submodule: spaces" "def total() -> int: ..." \
-    "# %%submodule: spaces.spin_free" "def occupied() -> int: ..." \
+    "# %%submodule: spaces.spin_free" "def occupied(a: A) -> int: ..." \
     "# %%submodule: deep.a.b" "class Leaf: ..."
+# An import only this fragment's header has, and entities in one submodule
+# that name classes another submodule holds.
+{
+    echo "# module: demo"
+    echo "from __future__ import annotations"
+    echo "import types"
+    echo
+    echo "# %%submodule: solo"
+    echo "def pick(key: types.EllipsisType, shared: SharedA) -> C: ..."
+} > "${FRAG}/demo_d.pyi"
 
 # Files in the package the aggregator does not own: the package's sources.
 echo "from ._core import *" > "${PKG}/__init__.py"
@@ -86,10 +96,10 @@ PY
 run() { "${PY}" "${AGG}" "$@" --pkg-dir "${PKG}" --manifest "${MANIFEST}" >"${WORK}/out.log" 2>&1 \
     || { cat "${WORK}/out.log" >&2; fail "aggregate_stubs exited non-zero: $*"; }; }
 
-# ── All three modules, the list passed as @file ──────────────────────────────
+# ── All four modules, the list passed as @file ───────────────────────────────
 # $(...) drops the newline cygpath ends its output with.
 printf '%s\n' "$(native "${FRAG}/demo_a.pyi")" "$(native "${FRAG}/demo_b.pyi")" "$(native "${FRAG}/demo_c.pyi")" \
-    > "${FRAG}/list"
+    "$(native "${FRAG}/demo_d.pyi")" > "${FRAG}/list"
 run "@$(native "${FRAG}/list")" --py-helpers-dir "${HELPERS}"
 assert_contains "${PKG}/_core.pyi" "^class A:"
 assert_contains "${PKG}/_core.pyi" "^class B:"
@@ -99,7 +109,15 @@ assert_contains "${PKG}/solo.pyi" "^class C:"
 # them, and nothing is written under a dotted file name.
 assert_contains "${PKG}/spaces/__init__.pyi" "^def total\(\) -> int:"
 assert_contains "${PKG}/spaces/__init__.pyi" "^from \. import spin_free as spin_free$"
-assert_contains "${PKG}/spaces/spin_free.pyi" "^def occupied\(\) -> int:"
+assert_contains "${PKG}/spaces/spin_free.pyi" "^def occupied\(a: A\) -> int:"
+# A fragment's own header import reaches the files its entities land in, and
+# only those; a class another submodule holds is imported from it, relative
+# to the file, and one the file holds itself is not.
+assert_contains "${PKG}/solo.pyi" "^import types$"
+assert_absent   "${PKG}/_core.pyi" "^import types$"
+assert_contains "${PKG}/solo.pyi" "^from \.shared import SharedA$"
+assert_absent   "${PKG}/solo.pyi" "^from \.[a-z_.]* import C$"
+assert_contains "${PKG}/spaces/spin_free.pyi" "^from \.\._core import A$"
 assert_contains "${PKG}/deep/__init__.pyi" "^from \. import a as a$"
 assert_contains "${PKG}/deep/a/__init__.pyi" "^from \. import b as b$"
 assert_contains "${PKG}/deep/a/b.pyi" "^class Leaf:"
