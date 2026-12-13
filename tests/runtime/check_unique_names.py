@@ -31,12 +31,25 @@ STUB_NAME = re.compile(r"^(?:class|def) ([A-Za-z_]\w*)|^([A-Za-z_]\w*)\s*[:=]")
 NOT_NAMES = {"from", "import", "__all__"}
 
 
+def apiary(tool: str, include: str, *args: str) -> str:
+    """Run apiary over a fixture and return its stdout; raise with its stderr.
+
+    -nostdinc++, as the golden suites pass: each fixture then declares the
+    standard types it uses itself (std_types.hpp), which names nothing of the
+    fixture's differently, and no toolchain has to be found for the real
+    library (on Windows, MSVC's, which takes flags the CMake helpers probe).
+    """
+    run = subprocess.run([tool, *args, "--", "-std=c++20", "-nostdinc++", f"-I{include}"],
+                         capture_output=True, text=True)
+    if run.returncode != 0:
+        raise RuntimeError(f"apiary {' '.join(args)} failed ({run.returncode}):\n{run.stderr}")
+    return run.stdout
+
+
 def python_names(tool: str, include: str, fixture: Path, work: Path) -> set[str]:
     stub = work / f"{fixture.stem}.pyi"
-    subprocess.run(
-        [tool, "--module", "apiary_runtime", "--stub-output", str(stub), "--output", str(work / "tu.cpp"),
-         str(fixture), "--", "-std=c++20", f"-I{include}"],
-        check=True, capture_output=True, text=True)
+    apiary(tool, include, "--module", "apiary_runtime", "--stub-output", str(stub), "--output", str(work / "tu.cpp"),
+           str(fixture))
     names: set[str] = set()
     submodule = ""
     for line in stub.read_text().splitlines():
@@ -52,8 +65,7 @@ def python_names(tool: str, include: str, fixture: Path, work: Path) -> set[str]
 def cpp_names(tool: str, include: str, fixture: Path) -> set[str]:
     # --dump-ir lists each bound entity on an unindented line, as
     # "class einsums::fixture::Name" or "function einsums::fixture::f: int(int a)".
-    ir = subprocess.run([tool, "--dump-ir", str(fixture), "--", "-std=c++20", f"-I{include}"],
-                        check=True, capture_output=True, text=True).stdout
+    ir = apiary(tool, include, "--dump-ir", str(fixture))
     return {re.sub(r"\s*\[.*$", "", line) for line in ir.splitlines() if re.match(r"[a-z]", line)}
 
 
@@ -65,10 +77,14 @@ def main(argv: list[str]) -> int:
     owners: dict[str, set[str]] = collections.defaultdict(set)
     with tempfile.TemporaryDirectory() as tmp:
         for fixture in fixtures:
-            for name in python_names(tool, include, fixture, Path(tmp)):
-                owners[f"Python name {name}"].add(fixture.name)
-            for name in cpp_names(tool, include, fixture):
-                owners[f"C++ {name}"].add(fixture.name)
+            try:
+                for name in python_names(tool, include, fixture, Path(tmp)):
+                    owners[f"Python name {name}"].add(fixture.name)
+                for name in cpp_names(tool, include, fixture):
+                    owners[f"C++ {name}"].add(fixture.name)
+            except RuntimeError as e:
+                print(f"FAIL: {fixture.name}: {e}", file=sys.stderr)
+                return 1
     clashes = sorted((name, sorted(where)) for name, where in owners.items() if len(where) > 1)
     for name, where in clashes:
         print(f"FAIL: {name} is in {', '.join(where)}; give it another name in all but one", file=sys.stderr)
