@@ -21,6 +21,8 @@
 // Python identifiers; falls back to ``Any`` for unresolved names so
 // pyright at least flags them rather than silently mistyping.
 
+#include <map>
+#include <mutex>
 #include <string>
 
 #include "IR.hpp"
@@ -39,5 +41,36 @@ struct PyiOptions {
 /// @param opts Emission options; defaults to an empty PyiOptions.
 /// @return The rendered .pyi stub file contents.
 std::string emit_pyi(Module const &module_, PyiOptions const &opts = {});
+
+/// @brief The stub's signatures of the module's APIARY_POS_ONLY callables,
+///        for a binding that must spell its own.
+///
+/// nanobind has no positional-only marker: a positional-only parameter is an
+/// unnamed ``nb::arg()``, and nanobind's docstring then calls it ``arg0``. The
+/// binding names them through ``nb::sig``, which this gives the stub's text.
+/// The stub is rendered once, on the first lookup.
+class StubSignatures {
+  public:
+    /// @param module_ The module; it must outlive this object.
+    explicit StubSignatures(Module const &module_) : module_(module_) {}
+
+    /// @brief The stub's ``def`` line, without the colon, for one binding.
+    /// @param symbol_id The bound entity's symbol ID.
+    /// @param py_name The Python name it binds as.
+    /// @param scope The concrete C++ class a method or constructor is bound
+    ///        on, or a function template instantiation's template arguments;
+    ///        empty for a plain function.
+    /// @param member_args A member template binding's ``Name=Type`` pairs,
+    ///        sorted by name and comma-separated; empty for none.
+    /// @return The line, or empty when the stub writes no single one for it
+    ///         (a dispatcher, which collapses several bindings into overloads).
+    [[nodiscard]] std::string find(std::string const &symbol_id, std::string const &py_name, std::string const &scope,
+                                   std::string const &member_args = {}) const;
+
+  private:
+    Module const                              &module_;
+    mutable std::once_flag                     rendered_;
+    mutable std::map<std::string, std::string> lines_;
+};
 
 } // namespace apiary

@@ -49,4 +49,29 @@ struct APIARY_EXPOSE Vec {
     APIARY_EXPOSE APIARY_SIGNATURE("(n: int) -> Vec") static Vec diagonal(int n) { return {double(n), double(n)}; }
 };
 
+/// Positional-only methods of a class template, of a member template's
+/// bindings, and of an operator, each named in nanobind's docstring per
+/// instantiation.
+template <typename T>
+struct APIARY_EXPOSE APIARY_INSTANTIATE(Ruler, T(float, double)) Ruler {
+    APIARY_EXPOSE Ruler() = default;
+
+    APIARY_EXPOSE APIARY_POS_ONLY T stretch(T length, int times = 2) const { return length * times; }
+
+    template <typename U>
+    APIARY_EXPOSE APIARY_POS_ONLY APIARY_INSTANTIATE_MEMBER_AS("mark", U = int) APIARY_INSTANTIATE_MEMBER_AS("mark_wide", U = long)
+    U mark(U at) const {
+        return at;
+    }
+
+    APIARY_EXPOSE APIARY_POS_ONLY APIARY_OPERATOR("__add__") Ruler operator+(Ruler const &other) const { return other; }
+};
+
+/// A positional-only function template, one binding per instantiation.
+template <typename T>
+APIARY_EXPOSE APIARY_POS_ONLY APIARY_INSTANTIATE_AS("rescale_f", float) APIARY_INSTANTIATE_AS("rescale_i", int) T rescale(T value,
+                                                                                                                          T factor) {
+    return value * factor;
+}
+
 } // namespace einsums::fixture

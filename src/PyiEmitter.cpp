@@ -10,7 +10,9 @@
 #include <cstddef>
 #include <functional>
 #include <iterator>
+#include <map>
 #include <optional>
+#include <set>
 #include <sstream>
 #include <string>
 #include <unordered_map>
@@ -122,7 +124,52 @@ std::string py_name_for(BoundEntityCommon const &e) {
 // gets us as far as the canonical C++ qualified name for unknown types;
 // here we resolve those to the actual Python identifier so the stub
 // references something pyright can find.
+// The stub's ``def`` lines of APIARY_POS_ONLY callables, for StubSignatures.
+// A key rendered two different ways keeps neither.
+struct SignatureLog {
+    std::map<std::string, std::string> lines;
+    std::set<std::string>              ambiguous;
+
+    void record(std::string const &key, std::string const &line) {
+        if (ambiguous.count(key) != 0U) {
+            return;
+        }
+        auto const [it, inserted] = lines.emplace(key, line);
+        if (!inserted && it->second != line) {
+            lines.erase(it);
+            ambiguous.insert(key);
+        }
+    }
+};
+
+// A spelling with its spaces taken out, so both sides of a lookup match.
+std::string without_spaces(std::string s) {
+    s.erase(std::remove(s.begin(), s.end(), ' '), s.end());
+    return s;
+}
+
+std::string signature_key(std::string const &symbol_id, std::string const &py_name, std::string const &scope,
+                          std::string const &member_args) {
+    return symbol_id + '\n' + py_name + '\n' + without_spaces(scope) + '\n' + without_spaces(member_args);
+}
+
+// A member template binding's arguments as StubSignatures::find takes them.
+std::string member_args_key(std::vector<std::string> const &names, std::vector<std::string> const &values) {
+    std::map<std::string, std::string> sorted;
+    for (std::size_t i = 0; i < names.size() && i < values.size(); ++i) {
+        sorted.emplace(names[i], values[i]);
+    }
+    std::string out;
+    for (auto const &[name, value] : sorted) {
+        out += (out.empty() ? "" : ",") + name + "=" + value;
+    }
+    return out;
+}
+
 struct NameMap {
+    // Where to record the signatures of APIARY_POS_ONLY callables, when a
+    // StubSignatures is rendering; null when writing a stub.
+    SignatureLog *log = nullptr;
     // canonical C++ -> Python identifier
     std::unordered_map<std::string, std::string> cpp_to_py;
     // C++ spellings of opaque containers (APIARY_OPAQUE), whose Python type
@@ -1129,8 +1176,15 @@ std::vector<RenderedFunction> render_function(BoundFunction const &f, NameMap co
     };
     std::vector<Rendered> entries;
 
-    bool const pos_only         = has_directive(f.directives, "pos_only");
-    auto       render_signature = [pos_only](std::vector<PyParam> const &params, std::string const &ret) {
+    bool const pos_only = has_directive(f.directives, "pos_only");
+    // The binding's nb::sig for one rendered signature (StubSignatures).
+    auto const record_signature = [&](BoundEntityCommon const &e, std::string const &py, std::string const &scope,
+                                      std::string const &member_args, std::string const &signature) {
+        if (names.log != nullptr && pos_only && !signature_override(e)) {
+            names.log->record(signature_key(e.symbol_id, py, scope, member_args), "def " + py + signature);
+        }
+    };
+    auto render_signature = [pos_only](std::vector<PyParam> const &params, std::string const &ret) {
         std::ostringstream s;
         emit_signature(s, params, ret, pos_only);
         return s.str();
@@ -1173,6 +1227,7 @@ std::vector<RenderedFunction> render_function(BoundFunction const &f, NameMap co
             std::string const ret = resolve_type(f.return_type, f.return_py_type.empty() ? std::string{"None"} : f.return_py_type, names);
             rendered.py_name      = py_name_for(f);
             rendered.signature    = render_signature(params, ret);
+            record_signature(f, rendered.py_name, "", "", rendered.signature);
             break;
         }
         case PythonOverload::Kind::SingleInstantiation:
@@ -1181,6 +1236,7 @@ std::vector<RenderedFunction> render_function(BoundFunction const &f, NameMap co
             auto [params, ret] = resolve_instantiation_signature(f, inst, names);
             rendered.py_name   = ov.py_name;
             rendered.signature = render_signature(params, ret);
+            record_signature(f, rendered.py_name, inst.type_args, "", rendered.signature);
             break;
         }
         case PythonOverload::Kind::DtypeDispatcher: {
@@ -1329,6 +1385,8 @@ void emit_functions(std::ostringstream &os, std::vector<RenderedFunction> const 
 // per instantiation of a templated class.
 struct ClassEmission {
     std::string py_name;
+    // The C++ class bound: the class, or this instantiation of a template.
+    std::string concrete_type;
     // For templated classes, the substitution map T->concrete used to
     // resolve member signatures. Empty for non-template classes.
     std::vector<std::string> tparam_names;
@@ -1641,6 +1699,14 @@ void emit_class(std::ostringstream &os, BoundClass const &cls, NameMap const &na
 void emit_enum(std::ostringstream &os, BoundEnum const &e, std::string const &indent = {});
 
 // NOLINTNEXTLINE(misc-no-recursion)
+// Record a method's or constructor's rendered signature for StubSignatures.
+void record_method_signature(NameMap const &names, ClassEmission const &ce, BoundMethod const &m, std::string const &py,
+                             std::string const &member_args, std::string const &signature) {
+    if (names.log != nullptr && has_directive(m.directives, "pos_only") && !signature_override(m, !m.is_static)) {
+        names.log->record(signature_key(m.symbol_id, py, ce.concrete_type, member_args), "def " + py + signature);
+    }
+}
+
 void emit_class_body(std::ostringstream &os, BoundClass const &cls, ClassEmission const &ce, NameMap const &names) {
     bool wrote_anything = false;
 
@@ -1705,7 +1771,10 @@ void emit_class_body(std::ostringstream &os, BoundClass const &cls, ClassEmissio
         if (auto const override_sig = signature_override(ctor, true)) {
             os << *override_sig;
         } else {
-            emit_method_signature(os, ctor, names, ce, /*is_init=*/true);
+            std::ostringstream signature;
+            emit_method_signature(signature, ctor, names, ce, /*is_init=*/true);
+            record_method_signature(names, ce, ctor, "__init__", "", signature.str());
+            os << signature.str();
         }
         if (ctor.doc.empty()) {
             os << ": ...\n";
@@ -1797,8 +1866,10 @@ void emit_class_body(std::ostringstream &os, BoundClass const &cls, ClassEmissio
         }
         auto const member_as = collect_member_as_bindings(m);
         if (member_as.empty()) {
-            std::string const py = method_emit_name(m, py_name_for(m));
-            emit_one_method(m, py, render_method_sig(m, {}, {}));
+            std::string const py       = method_emit_name(m, py_name_for(m));
+            std::string const rendered = render_method_sig(m, {}, {});
+            record_method_signature(names, ce, m, py, "", rendered);
+            emit_one_method(m, py, rendered);
             wrote_anything = true;
             continue;
         }
@@ -1941,7 +2012,9 @@ void emit_class_body(std::ostringstream &os, BoundClass const &cls, ClassEmissio
             // (binding sets that collapse to the same Python types after
             // scalar mapping).
             for (auto const *b : group) {
-                emit_one_method(m, py, render_method_sig(m, b->tparam_names, b->tparam_values));
+                std::string const rendered = render_method_sig(m, b->tparam_names, b->tparam_values);
+                record_method_signature(names, ce, m, py, member_args_key(b->tparam_names, b->tparam_values), rendered);
+                emit_one_method(m, py, rendered);
             }
             wrote_anything = true;
         }
@@ -2079,7 +2152,8 @@ void emit_class(std::ostringstream &os, BoundClass const &cls, NameMap const &na
 
     if (!cls.is_template) {
         ClassEmission ce;
-        ce.py_name = py_name_for(cls);
+        ce.py_name       = py_name_for(cls);
+        ce.concrete_type = cls.qualified_name;
         emit_deprecated_decorator(os, cls, "");
         os << "class " << ce.py_name << bases_clause(ce) << ":\n";
         emit_docstring(os, cls.doc, "    ");
@@ -2093,6 +2167,7 @@ void emit_class(std::ostringstream &os, BoundClass const &cls, NameMap const &na
     for (auto const &inst : cls.instantiations) {
         ClassEmission ce;
         ce.py_name        = inst.py_name;
+        ce.concrete_type  = cls.qualified_name + "<" + inst.type_args + ">";
         ce.tparam_names   = cls.template_param_names;
         ce.tparam_values  = split_targs(inst.type_args);
         ce.template_scope = cls.qualified_name + "::";
@@ -2164,7 +2239,10 @@ void emit_enum(std::ostringstream &os, BoundEnum const &e, std::string const &in
 
 } // namespace
 
-std::string emit_pyi(Module const &module_, PyiOptions const &opts) {
+namespace {
+
+// The stub, recording APIARY_POS_ONLY signatures into `log` when one is given.
+std::string render_stub(Module const &module_, PyiOptions const &opts, SignatureLog *log) {
     std::ostringstream os;
     if (!opts.banner.empty()) {
         // Stubs are Python; comments use ``#``.
@@ -2182,7 +2260,8 @@ std::string emit_pyi(Module const &module_, PyiOptions const &opts) {
     os << "import numpy.typing\n";
     os << "\n";
 
-    NameMap const names = build_name_map(module_);
+    NameMap names = build_name_map(module_);
+    names.log     = log;
 
     // Collect the nested enums the binding registers at module scope: those
     // of classes it does not bind as a class (recursively, through nested
@@ -2301,6 +2380,23 @@ std::string emit_pyi(Module const &module_, PyiOptions const &opts) {
         os << text;
     }
     return os.str();
+}
+
+} // namespace
+
+std::string emit_pyi(Module const &module_, PyiOptions const &opts) {
+    return render_stub(module_, opts, nullptr);
+}
+
+std::string StubSignatures::find(std::string const &symbol_id, std::string const &py_name, std::string const &scope,
+                                 std::string const &member_args) const {
+    std::call_once(rendered_, [&] {
+        SignatureLog log;
+        render_stub(module_, {}, &log);
+        lines_ = std::move(log.lines);
+    });
+    auto const it = lines_.find(signature_key(symbol_id, py_name, scope, member_args));
+    return it == lines_.end() ? std::string{} : it->second;
 }
 
 } // namespace apiary

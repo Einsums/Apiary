@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -18,6 +19,7 @@
 
 #include "Diagnostics.hpp"
 #include "DocComment.hpp"
+#include "PyiEmitter.hpp"
 #include "PythonOverloads.hpp"
 #include "clang/Format/Format.h"
 #include "clang/Tooling/Core/Replacement.h"
@@ -47,6 +49,10 @@ struct Backend {
     std::string              def_static_ro;         // "def_readonly_static" / "def_ro_static"
     std::string              def_property_rw;       // "def_property" / "def_prop_rw"
     std::string              def_property_ro;       // "def_property_readonly" / "def_prop_ro"
+
+    // Under nanobind: the stub's signatures, which an APIARY_POS_ONLY
+    // binding carries as nb::sig (param_options). Null under pybind11.
+    std::shared_ptr<StubSignatures const> stub_signatures;
 
     [[nodiscard]] bool is_nanobind() const { return target == Target::Nanobind; }
 };
@@ -117,6 +123,16 @@ Backend make_backend(Target t) {
         b.def_static_ro   = "def_readonly_static";
         b.def_property_rw = "def_property";
         b.def_property_ro = "def_property_readonly";
+    }
+    return b;
+}
+
+// The backend for emitting `module_`, which under nanobind can look up the
+// stub's signatures.
+Backend make_backend(Module const &module_, Target t) {
+    Backend b = make_backend(t);
+    if (b.is_nanobind()) {
+        b.stub_signatures = std::make_shared<StubSignatures const>(module_);
     }
     return b;
 }
@@ -652,7 +668,9 @@ struct ParamOptions {
     // APIARY_POS_ONLY: nanobind takes unnamed arguments as positional-only,
     // pybind11 wants py::pos_only() after them.
     bool pos_only = false;
-    // APIARY_SIGNATURE under nanobind: the whole nb::sig text, or empty.
+    // The nb::sig text under nanobind, or empty: APIARY_SIGNATURE's, or for
+    // APIARY_POS_ONLY the stub's, since nanobind's own signature calls the
+    // unnamed arguments arg0, arg1, ...
     std::string nb_sig;
 };
 
@@ -664,14 +682,28 @@ std::string with_self(std::string const &signature, bool has_self) {
     return "(self" + std::string{signature.size() > 1 && signature[1] == ')' ? "" : ", "} + signature.substr(1);
 }
 
-ParamOptions param_options(BoundEntityCommon const &e, Backend const &b, std::string const &py_name, bool has_self) {
+// `scope` and `member_args` say which of the entity's bindings this is, as
+// StubSignatures::find takes them.
+ParamOptions param_options(BoundEntityCommon const &e, Backend const &b, std::string const &py_name, bool has_self,
+                           std::string const &scope = {}, std::string const &member_args = {}) {
     DirectiveView const v(e.directives);
     ParamOptions        opts;
     opts.pos_only = v.has("pos_only");
     if (auto const *d = v.first("signature"); d != nullptr && !d->args.empty() && b.is_nanobind()) {
         opts.nb_sig = "def " + py_name + with_self(d->args.front(), has_self);
+    } else if (opts.pos_only && b.stub_signatures != nullptr) {
+        opts.nb_sig = b.stub_signatures->find(e.symbol_id, py_name, scope, member_args);
     }
     return opts;
+}
+
+// A member template binding's arguments as StubSignatures::find takes them.
+std::string member_args_key(std::map<std::string, std::string> const &bindings) {
+    std::string out;
+    for (auto const &[name, value] : bindings) {
+        out += (out.empty() ? "" : ",") + name + "=" + value;
+    }
+    return out;
 }
 
 void emit_param_args(llvm::raw_string_ostream &os, std::vector<BoundParam> const &params, Backend const &b, ParamOptions const &opts = {}) {
@@ -913,7 +945,7 @@ void emit_method(llvm::raw_string_ostream &os, std::string const &class_qual, Bo
     // names back to C++ operators via the explicit string form.
     if (auto const *op = v.first("operator"); op != nullptr && !op->args.empty()) {
         os << "        .def(\"" << op->args.front() << "\", " << method_pointer(class_qual, m, b);
-        emit_param_args(os, m.params, b, param_options(m, b, op->args.front(), !m.is_static));
+        emit_param_args(os, m.params, b, param_options(m, b, op->args.front(), !m.is_static, class_qual));
         emit_function_arg_modifiers(os, m, b, needs_per_element_policy(m, m.return_type, m.return_type_canonical, !m.is_static, b));
         emit_doc_arg(os, m);
         os << ")\n";
@@ -1131,7 +1163,8 @@ void emit_method(llvm::raw_string_ostream &os, std::string const &class_qual, Bo
                     // open-code the cast, which meant the ref-qualifier bug
                     // lived here twice and was fixed in one place.
                     os << "        ." << method_kind << "(\"" << py_inst << "\", " << method_pointer(class_qual, resolved, b);
-                    emit_param_args(os, resolved.params, b, param_options(m, b, py_inst, !m.is_static));
+                    emit_param_args(os, resolved.params, b,
+                                    param_options(m, b, py_inst, !m.is_static, class_qual, member_args_key(bindings)));
                     emit_function_arg_modifiers(os, m, b,
                         needs_per_element_policy(m, resolved.return_type, m.return_type_canonical, !m.is_static, b));
                     emit_doc_arg(os, m);
@@ -1149,7 +1182,7 @@ void emit_method(llvm::raw_string_ostream &os, std::string const &class_qual, Bo
         os << "        .def(\"" << py << "\", ";
     }
     os << method_pointer(class_qual, m, b);
-    emit_param_args(os, m.params, b, param_options(m, b, py, !m.is_static));
+    emit_param_args(os, m.params, b, param_options(m, b, py, !m.is_static, class_qual));
     emit_function_arg_modifiers(os, m, b, needs_per_element_policy(m, m.return_type, m.return_type_canonical, !m.is_static, b));
     emit_doc_arg(os, m);
     os << ")\n";
@@ -1920,7 +1953,7 @@ void emit_class_body(llvm::raw_string_ostream &os, BoundClass const &cls, std::s
             os << expanded_params[i].type;
         }
         os << ">()";
-        emit_param_args(os, expanded_params, b, param_options(ctor, b, "__init__", true));
+        emit_param_args(os, expanded_params, b, param_options(ctor, b, "__init__", true, concrete_type));
         emit_function_arg_modifiers(os, ctor, b, false, &cls);
         emit_doc_arg(os, ctor);
         os << ")\n";
@@ -2461,7 +2494,7 @@ void emit_function_overload(llvm::raw_string_ostream &os, BoundFunction const &f
         }
         resolved_params.push_back(std::move(p));
     }
-    emit_param_args(os, resolved_params, b, param_options(f, b, inst.py_name, false));
+    emit_param_args(os, resolved_params, b, param_options(f, b, inst.py_name, false, inst.type_args));
     emit_function_arg_modifiers(os, f, b, per_element);
     emit_doc_arg(os, f);
     os << ");\n";
@@ -3612,7 +3645,7 @@ std::string emit(Module const &module_, EmitOptions const &opts) {
 
     // Source headers the bindings refer to, the backend headers, and the
     // ``namespace py = ...;`` alias.
-    Backend const b = make_backend(opts.target);
+    Backend const b = make_backend(module_, opts.target);
     emit_deprecation_silencer(os, module_);
     emit_includes_and_ns(os, opts, b);
     emit_opaque_declarations(os, module_, b);
@@ -4049,7 +4082,7 @@ std::string shard_base_fn(EmitOptions const &opts) {
 } // namespace
 
 std::vector<ShardFile> emit_shards(Module const &module_, EmitOptions const &opts, int num_tu, std::string const &base_output_path) {
-    Backend const               b      = make_backend(opts.target);
+    Backend const               b      = make_backend(module_, opts.target);
     std::vector<BodyUnit> const units  = collect_body_units(module_, b);
     auto const                  shards = partition_units_fixed(units, num_tu);
 
