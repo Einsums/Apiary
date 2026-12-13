@@ -19,7 +19,7 @@
 #      called);
 #   3. check_runtime.py calls the bindings and checks what they do;
 #   4. stubtest holds the merged stubs to the built module (run_stubtest.py),
-#      when mypy is importable.
+#      when mypy and numpy are importable.
 #
 # Debug, because pybind11 turns on LTO in a release build, and an LTO object
 # is bitcode the symbol check cannot read.
@@ -107,11 +107,12 @@ fi
 # 3. What the bindings do.
 PYTHONPATH="$(native "${BIN}")" "${PY}" "${RUNTIME}/check_runtime.py" || fail "check_runtime.py"
 
-# 4. The stubs against the module.
-if "${PY}" -c 'import mypy.stubtest' >/dev/null 2>&1; then
+# 4. The stubs against the module. They import numpy for the ndarray types, so
+# mypy needs it to read them at all.
+if "${PY}" -c 'import mypy.stubtest, numpy' >/dev/null 2>&1; then
     "${PY}" "${RUNTIME}/run_stubtest.py" "$(native "${BIN}")" "$(native "${RUNTIME}/mypy.ini")" || fail "stubtest"
 else
-    echo "mypy not importable; stubtest is skipped"
+    echo "mypy or numpy not importable; stubtest is skipped"
 fi
 
 echo "runtime suite: OK [${BACKEND}]"

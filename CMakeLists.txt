@@ -598,7 +598,7 @@ if(EINSUMS_WITH_TESTS OR CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
                 set_tests_properties(apiary_module_removal PROPERTIES TIMEOUT 900)
                 # Every fixture bound into one extension, built, imported and
                 # called (tests/runtime), with its stubs checked by stubtest
-                # when mypy is importable.
+                # when mypy and numpy are importable.
                 add_test(NAME apiary_pybind11_runtime
                     COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_runtime.sh"
                             "${CMAKE_CURRENT_SOURCE_DIR}"

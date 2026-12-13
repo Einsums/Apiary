@@ -36,7 +36,8 @@ jobs:
       # is on PATH, so without it the "the rendered reST must actually build"
       # check was never running in CI at all.
       # mypy gives the apiary_*_runtime suites stubtest, which holds the merged
-      # stubs to the built module; without it they skip that step.
+      # stubs to the built module; the stubs import numpy, so it needs that
+      # too. Without either they skip that step.
       #
       # The LLVM major is pinned per job. Left unpinned the solver picks a
       # different major per platform and follows conda-forge to each new one,
@@ -56,6 +57,7 @@ jobs:
             nanobind>=3
             docutils
             mypy
+            numpy
             sphinx
 
       - name: Configure
@@ -114,6 +116,7 @@ jobs:
             nanobind>=3
             docutils
             mypy
+            numpy
             sphinx
 
       - name: Configure
@@ -177,6 +180,7 @@ jobs:
             nanobind>=3
             docutils
             mypy
+            numpy
             sphinx
 
       # Windows conda packages install under %CONDA_PREFIX%\Library, so that -
@@ -244,6 +248,7 @@ jobs:
             nanobind>=3
             docutils
             mypy
+            numpy
             sphinx
 
       - name: Report the resolved LLVM

@@ -5,6 +5,7 @@
 
 #include <protocols.hpp>
 
+#include <cstdint>
 #include <vector>
 
 namespace einsums::fixture {
@@ -94,8 +95,10 @@ template <typename T> T *Field<T>::end() {
 
 template class FieldView<double>;
 template class Field<double>;
-template double Field<double>::at(std::vector<long long> const &) const;
-template void   Field<double>::set(std::vector<long long> const &, double);
+// The binding indexes with std::int64_t, which is long on Linux and long long
+// on macOS and Windows: instantiating for either spelling misses the other.
+template double Field<double>::at(std::vector<std::int64_t> const &) const;
+template void   Field<double>::set(std::vector<std::int64_t> const &, double);
 template FieldView<double> Field<double>::view(std::vector<Slice> const &) const;
 
 Node::Node() = default;
