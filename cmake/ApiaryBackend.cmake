@@ -13,10 +13,11 @@
 #
 # The build-wide choice, read by everything below when no BACKEND is passed:
 #
-#   APIARY_BACKEND       pybind11 (the default) or nanobind. A project that builds another apiary
+#   APIARY_BACKEND       nanobind (the default) or pybind11. A project that builds another apiary
 #                        consumer inside its own (Einsums builds Waggle) hands it the same choice.
 #   APIARY_STABLE_ABI    Build nanobind extension modules against Python's stable ABI (abi3): one
-#                        module per platform that loads on every Python from 3.12 on.
+#                        module per platform that loads on every Python from 3.12 on. Not on a
+#                        free-threaded Python, which has no abi3 build.
 #   APIARY_FREE_THREADED Make every extension module free-threaded (FREE_THREADED below) unless it
 #                        says otherwise.
 #
@@ -51,10 +52,10 @@
 include_guard(GLOBAL)
 
 set(APIARY_BACKEND
-    "pybind11"
-    CACHE STRING "Python-binding library apiary targets: pybind11 or nanobind"
+    "nanobind"
+    CACHE STRING "Python-binding library apiary targets: nanobind or pybind11"
 )
-set_property(CACHE APIARY_BACKEND PROPERTY STRINGS pybind11 nanobind)
+set_property(CACHE APIARY_BACKEND PROPERTY STRINGS nanobind pybind11)
 option(APIARY_STABLE_ABI "Build nanobind extension modules against Python's stable ABI (abi3, Python 3.12+)" OFF)
 option(APIARY_FREE_THREADED "Build extension modules that run without the GIL on a free-threaded Python" OFF)
 
@@ -73,7 +74,7 @@ function(_apiary_resolve_backend caller value out_var)
         set(value "${APIARY_BACKEND}")
     endif()
     if(NOT value)
-        set(value "pybind11")
+        set(value "nanobind")
     endif()
     get_property(_backends GLOBAL PROPERTY APIARY_BINDING_BACKENDS)
     if(NOT value IN_LIST _backends)
@@ -81,6 +82,20 @@ function(_apiary_resolve_backend caller value out_var)
         message(FATAL_ERROR "${caller}: the binding library must be ${_spelled}, not '${value}'")
     endif()
     set(${out_var} "${value}" PARENT_SCOPE)
+endfunction()
+
+# Internal: refuse APIARY_STABLE_ABI on a free-threaded Python. abi3 has no free-threaded form (PEP
+# 803's abi3t starts at 3.15 and nanobind builds it only in its split mode), and in the linked mode
+# apiary uses nanobind drops STABLE_ABI there without a word, building an ordinary module for one
+# Python version. The ABI tag in Python_SOABI ends in "t" on such a Python ("cpython-314t-darwin",
+# "cp314t-win_amd64"), which is the test nanobind itself uses.
+function(_apiary_check_stable_abi caller)
+    if(APIARY_STABLE_ABI AND Python_SOABI MATCHES "[0-9]t")
+        message(FATAL_ERROR "${caller}: APIARY_STABLE_ABI cannot be honored on a free-threaded Python "
+                            "(${Python_EXECUTABLE}, ABI ${Python_SOABI}): there is no abi3 build for it, and "
+                            "nanobind would build an ordinary module for this Python version instead. Turn "
+                            "APIARY_STABLE_ABI off, or configure with a Python that has a GIL.")
+    endif()
 endfunction()
 
 # A macro, not a function: find_package has to run in the caller's scope. Both libraries' config
@@ -108,6 +123,7 @@ macro(apiary_find_backend)
     if(NOT TARGET Python::Module OR (APIARY_STABLE_ABI AND NOT TARGET Python::SABIModule))
         find_package(Python COMPONENTS Interpreter Development.Module OPTIONAL_COMPONENTS ${_apiary_fb_optional} REQUIRED)
     endif()
+    _apiary_check_stable_abi(apiary_find_backend)
 
     if(_apiary_fb_backend STREQUAL "nanobind")
         # The command is global but nanobind_VERSION is scoped to the directory that found the
@@ -193,6 +209,9 @@ function(_apiary_add_module caller name backend)
         endif()
         if(APIARY_STABLE_ABI AND NOT "STABLE_ABI" IN_LIST _options)
             list(APPEND _options STABLE_ABI)
+        endif()
+        if("STABLE_ABI" IN_LIST _options)
+            _apiary_check_stable_abi("${caller}(${name})")
         endif()
         if(_M_FREE_THREADED AND NOT "FREE_THREADED" IN_LIST _options)
             list(APPEND _options FREE_THREADED)

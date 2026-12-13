@@ -60,8 +60,11 @@ for mode in --emit-cpp-docs-json --emit-docs-json --dump-ir ""; do
     label="${mode:-binding}"
     out="${WORK}/out-${label#--}"
     rm -f "${out}"
+    # --dump-ir names no module, so it is not given one.
+    module=(--module t)
+    [[ "${mode}" == --dump-ir ]] && module=()
     if [[ -n "${mode}" ]]; then
-        set +e; "${TOOL}" "${mode}" --module t "${WORK}/broken.hpp" "${flags[@]}" >"${out}" 2>"${WORK}/err"; rc=$?; set -e
+        set +e; "${TOOL}" "${mode}" ${module[@]+"${module[@]}"} "${WORK}/broken.hpp" "${flags[@]}" >"${out}" 2>"${WORK}/err"; rc=$?; set -e
         [[ ! -s "${out}" ]] || fail "${label}: wrote output after a parse error"
     else
         set +e; "${TOOL}" --module t --output "${out}" --stub-output "${out}.pyi" "${WORK}/broken.hpp" "${flags[@]}" 2>"${WORK}/err"; rc=$?; set -e

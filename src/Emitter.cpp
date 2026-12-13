@@ -3742,7 +3742,7 @@ namespace {
 // emitted text plus the submodule paths it references and a rough cost used
 // to balance shards. ``cost`` counts binding statements (.def / .value /
 // register_exception), which tracks the per-unit compile cost closely enough
-// to pack against a ``--max-defs-per-tu`` budget.
+// to balance shards by.
 struct BodyUnit {
     std::string           text;
     std::set<std::string> subs;
@@ -4051,44 +4051,12 @@ std::string shard_base_fn(EmitOptions const &opts) {
     return opts.register_function_name.empty() ? ("apiary_" + opts.module_name + "_register") : opts.register_function_name;
 }
 
-// Compute the shard partition once; emit_shards() and plan_shards() both call
-// this so the configure-time plan and the build-time emission agree on the
-// shard count (and thus the output filenames). Deterministic for a given
-// module + options.
-std::vector<std::vector<std::size_t>> plan_partition(Module const &module_, Backend const &b, ShardSpec const &spec,
-                                                     std::vector<BodyUnit> &units_out) {
-    units_out = collect_body_units(module_, b);
-    if (spec.num_tu > 0) {
-        return partition_units_fixed(units_out, spec.num_tu);
-    }
-    return partition_units(units_out, spec.max_defs);
-}
-
 } // namespace
 
-std::vector<std::string> plan_shards(Module const &module_, EmitOptions const &opts, ShardSpec const &spec,
-                                     std::string const &base_output_path) {
-    Backend const         b = make_backend(opts.target);
-    std::vector<BodyUnit> units;
-    auto const            shards = plan_partition(module_, b, spec, units);
-
-    std::vector<std::string> paths;
-    if (shards.size() <= 1) {
-        // Nothing to split — the build emits a single, ordinary TU.
-        paths.push_back(base_output_path);
-        return paths;
-    }
-    for (std::size_t k = 0; k < shards.size(); ++k) {
-        paths.push_back(shard_path(base_output_path, k));
-    }
-    return paths;
-}
-
-std::vector<ShardFile> emit_shards(Module const &module_, EmitOptions const &opts, ShardSpec const &spec,
-                                   std::string const &base_output_path) {
-    Backend const         b = make_backend(opts.target);
-    std::vector<BodyUnit> units;
-    auto const            shards = plan_partition(module_, b, spec, units);
+std::vector<ShardFile> emit_shards(Module const &module_, EmitOptions const &opts, int num_tu, std::string const &base_output_path) {
+    Backend const               b      = make_backend(opts.target);
+    std::vector<BodyUnit> const units  = collect_body_units(module_, b);
+    auto const                  shards = partition_units_fixed(units, num_tu);
 
     std::vector<ShardFile> files;
 

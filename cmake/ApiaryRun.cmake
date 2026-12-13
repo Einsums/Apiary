@@ -33,7 +33,7 @@ if(NOT DEFINED APIARY_COMMAND)
 endif()
 
 # stdout is deliberately NOT captured so it passes through to the build log
-# untouched (``--plan`` mode writes its shard list there).
+# untouched (the binding goes there when no --output is given).
 execute_process(
     COMMAND ${APIARY_COMMAND}
     RESULT_VARIABLE _apiary_rc

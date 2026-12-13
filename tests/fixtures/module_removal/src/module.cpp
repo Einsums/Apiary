@@ -5,8 +5,8 @@
 
 #include <demo/Modules.hpp>
 
-#include <pybind11/pybind11.h>
+#include <apiary/Python.hpp>
 
-PYBIND11_MODULE(_core, m) {
+APIARY_EXTENSION_MODULE(_core, m) {
     demo_register_all(m);
 }

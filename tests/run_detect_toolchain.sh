@@ -61,10 +61,12 @@ fake_apiary "${WORK}/apiary-own" "${OWN}"
 fake_apiary "${WORK}/apiary-none" "${WORK}/apiary-prefix/lib/clang/none"
 
 # A clang++ (or g++) that answers -print-resource-dir and the -E -v probe,
-# whose search list ends in <sysroot>/usr/include when given -isysroot.
+# whose search list ends in <sysroot>/usr/include when given -isysroot. It
+# records each probe's arguments, one run per line, in $WORK/cxx-args.
 fake_cxx() {
     cat > "$1" <<SH
 #!/bin/sh
+echo "\$*" >> "${WORK}/cxx-args"
 sysroot=""
 prev=""
 for arg in "\$@"; do
@@ -88,6 +90,7 @@ fake_cxx "${WORK}/bin/g++"
 
 configure() {
     local name="$1"; shift
+    rm -f "${WORK}/cxx-args"
     # No conda env: the helper would otherwise look for its clang++. No SDKROOT
     # either, which conda's clang activation exports: CMake seeds
     # CMAKE_OSX_SYSROOT from it, and the probe then adds that SDK's headers.
@@ -150,10 +153,66 @@ configure none -DFAKE_APIARY="${WORK}/apiary-none" -DFAKE_CXX="${WORK}/bin/g++"
 assert_line     "${WORK}/none.log" "RESULT resource-dir="
 assert_contains "${WORK}/none.log" "no Clang builtin headers \(stddef.h, the intrinsics\) were found"
 
-# ── A binding set without MODULE is warned about ────────────────────────────
-configure nomodule -DFAKE_APIARY="${WORK}/apiary-own" -DFAKE_CXX="${WORK}/bin/clang++" \
-    -DADD_BINDINGS_WITHOUT_MODULE=ON
-assert_contains "${WORK}/nomodule.log" "apiary_add_bindings\(probe\): no MODULE"
-assert_contains "${WORK}/nomodule.log" "required in Apiary 2.0"
+# A configure that must fail, with its log kept for the assertions.
+configure_fails() {
+    local name="$1"; shift
+    if env -u CONDA_PREFIX -u SDKROOT "${CMAKE}" -S "${FIXTURE}" -B "${WORK}/build-${name}" \
+        -DAPIARY_HELPERS="${SRC}/cmake/ApiaryHelpers.cmake" "$@" >"${WORK}/${name}.log" 2>&1; then
+        cat "${WORK}/${name}.log" >&2
+        fail "${name}: configure succeeded"
+    fi
+}
+
+own=(-DFAKE_APIARY="${WORK}/apiary-own" -DFAKE_CXX="${WORK}/bin/clang++")
+
+# ── A binding set without MODULE is refused ─────────────────────────────────
+configure_fails nomodule "${own[@]}" -DADD_BINDINGS_WITHOUT_MODULE=ON
+assert_contains "${WORK}/nomodule.log" "apiary_add_bindings\(probe\): MODULE is required"
+
+# ── MAX_DEFS_PER_TU is refused, naming NUM_TU ───────────────────────────────
+configure_fails maxdefs "${own[@]}" -DADD_BINDINGS_WITH_MAX_DEFS=ON
+assert_contains "${WORK}/maxdefs.log" "MAX_DEFS_PER_TU was removed in Apiary"
+
+# ── The probe runs in the standard given, else the project's, else none ─────
+configure std_probe_given "${own[@]}"
+assert_contains "${WORK}/cxx-args" "-std=c\+\+20 -E"
+configure std_probe_cache "${own[@]}" -DDETECT_WITHOUT_STANDARD=ON -DCMAKE_CXX_STANDARD=23
+assert_contains "${WORK}/cxx-args" "-std=c\+\+23 -E"
+configure std_probe_none "${own[@]}" -DDETECT_WITHOUT_STANDARD=ON
+assert_contains "${WORK}/cxx-args" "-E -x c\+\+ -v"
+assert_absent   "${WORK}/cxx-args" "-std="
+
+# ── The headers are parsed in the standard their targets are built in ──────
+# The -std on the line of the build file that runs apiary for <name>.
+std_of() {
+    local line
+    line="$(grep -rh -- "--output;[^;]*/$2_nanobind.cpp" "${WORK}/build-$1" | head -1)"
+    [[ -n "${line}" ]] || fail "$1: no apiary command for $2 in the build files"
+    grep -oE -- '-std=c\+\+[0-9]+' <<<"${line}" || echo none
+}
+assert_std() {
+    local got
+    got="$(std_of "$1" "$2")"
+    [[ "${got}" == "$3" ]] || fail "$1: $2 parsed with ${got}, expected $3"
+}
+configure std_bind "${own[@]}" -DBINDINGS_STANDARD=ON
+assert_std std_bind std_from_dependency -std=c++23
+assert_std std_bind std_highest         -std=c++23
+assert_std std_bind std_from_property   -std=c++17
+assert_std std_bind std_explicit        -std=c++14
+assert_std std_bind std_from_cache      none
+configure std_bind_cache "${own[@]}" -DBINDINGS_STANDARD=ON -DCMAKE_CXX_STANDARD=20
+assert_std std_bind_cache std_from_cache -std=c++20
+# CMAKE_CXX_STANDARD seeds a target's CXX_STANDARD only where the target does
+# not set one, so the dependency's C++23 still wins.
+assert_std std_bind_cache std_from_dependency -std=c++23
+
+# ── The stable ABI is refused on a free-threaded Python ─────────────────────
+configure_fails abi_ft "${own[@]}" -DSTABLE_ABI_SOABI=cpython-314t-darwin
+assert_contains "${WORK}/abi_ft.log" "APIARY_STABLE_ABI cannot be honored on a"
+configure_fails abi_ft_win "${own[@]}" -DSTABLE_ABI_SOABI=cp314t-win_amd64
+configure abi_gil "${own[@]}" -DSTABLE_ABI_SOABI=cpython-314-darwin
+assert_contains "${WORK}/abi_gil.log" "RESULT stable-abi accepted"
 
 echo "ok: apiary_detect_toolchain picks apiary's own builtin headers, and warns when it cannot"
+echo "ok: apiary_add_bindings requires MODULE, refuses MAX_DEFS_PER_TU, and parses in the build's C++ standard"

@@ -88,7 +88,8 @@ def run(tool: str, include: str, headers: list[str], module: str, extra: list[st
 
     with tempfile.TemporaryDirectory() as tmp:
         pyi_path = Path(tmp) / "out.pyi"
-        cmd = [tool, "--module", module, "--stub-output", str(pyi_path), *(extra or []), *headers,
+        # The patterns below read pybind11's spelling of a registration.
+        cmd = [tool, "--target", "pybind11", "--module", module, "--stub-output", str(pyi_path), *(extra or []), *headers,
                "--", "-std=c++20", "-nostdinc++", f"-I{include}"]
         proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
         if proc.returncode != 0:

@@ -52,7 +52,7 @@ apiary_detect_toolchain(CXX_STANDARD 20)
 # transitive -I/-D from your library's usage requirements.
 apiary_add_bindings(
     BINDING DOCS_JSON
-    MODULE            mylib     # the Python module the stubs and docs JSON name
+    MODULE            mylib     # the Python module the bindings, stubs and docs JSON name (required)
     HEADERS           ${CMAKE_SOURCE_DIR}/mylib/include/mylib/Greeter.hpp
     SOURCE_INCLUDES   mylib/Greeter.hpp
     REGISTER_FUNCTION apiary_register_mylib
@@ -463,6 +463,20 @@ Only when apiary has none does it borrow the build compiler's (or a conda `clang
 Touching an annotated header re-fires only that unit's codegen edge (via the
 `add_custom_command`'s `DEPENDS ${HEADERS}`) and re-links the extension.
 
+### On the command line
+
+The CMake helpers call `apiary` for you; called directly, it emits a binding TU by default:
+
+```bash
+apiary --module mylib --output mylib_nanobind.cpp --stub-output mylib.pyi \
+       --source-include mylib/Greeter.hpp mylib/include/mylib/Greeter.hpp -- -std=c++20 -Imylib/include
+```
+
+`--module` is required for a binding or a docs JSON, and `--target pybind11` selects pybind11.
+`--num-tu <n>` splits the binding into exactly n TUs, and `--report-defs` shows how finely a module can be split.
+At most one mode flag replaces the binding with another output: `--emit-docs-json`, `--emit-cpp-docs-json`, `--dump-ir`, `--report-defs`, `--list-diagnostics` or `--print-resource-dir`.
+Naming two is an error, and so is an option the chosen mode would ignore, such as `--stub-output` beside `--emit-docs-json`.
+
 ## Known limitations
 
 - **Default constructors with conditional `requires` clauses** that are
@@ -486,19 +500,19 @@ Touching an annotated header re-fires only that unit's codegen edge (via the
 
 ## Backend target
 
-Apiary emits bindings for pybind11 (the default) or nanobind.
+Apiary emits bindings for nanobind (the default) or pybind11.
 The same annotated headers bind to the same Python behavior under either, and the test suite holds both to that: every fixture has a golden and a compile check per backend, and every example is built and run against both.
 
 On the command line, pass `--target`:
 
 ```bash
-apiary --target nanobind --module myext header.hpp -- ...
+apiary --target pybind11 --module myext header.hpp -- ...
 ```
 
-With the CMake helpers the library is a build-wide choice, `APIARY_BACKEND` (`pybind11` by default, or `nanobind`), and a consumer writes nothing specific to either:
+With the CMake helpers the library is a build-wide choice, `APIARY_BACKEND` (`nanobind` by default, or `pybind11`), and a consumer writes nothing specific to either:
 
 ```cmake
-find_package(Apiary 1.4 REQUIRED COMPONENTS tool)
+find_package(Apiary 2.0 REQUIRED COMPONENTS tool)
 apiary_find_backend()        # Python, and the library APIARY_BACKEND names
 apiary_add_bindings(BINDING ...)
 apiary_aggregate_extension(NAME _core MAIN src/main.cpp ...)
@@ -509,7 +523,7 @@ apiary_aggregate_extension(NAME _core MAIN src/main.cpp ...)
 APIARY_EXTENSION_MODULE(_core, m) { apiary_register_all(m); }
 ```
 
-Configure with `-DAPIARY_BACKEND=nanobind` to switch.
+Configure with `-DAPIARY_BACKEND=pybind11` to switch.
 A project that builds another Apiary consumer inside its own (Einsums builds Waggle) switches both at once: `apiary_find_backend()` makes its choice the default for the directories below.
 A binding TU generated for one library and handed to an extension of the other is refused at configure time, rather than failing to link.
 
@@ -579,6 +593,8 @@ The generated code is tested against 3.0.1 and 3.1.
 pybind11 3.0 or newer is required, and refused below it the same way: the generated code registers each enum with `py::native_enum`, new in 3.0, so that it is a Python `enum.Enum` under either library.
 
 `-DAPIARY_STABLE_ABI=ON` builds every nanobind module as one stable-ABI (abi3) extension that loads on every Python from 3.12 on; pybind11 has no stable-ABI build, so it is refused there.
+It is refused on a free-threaded Python too, which has no abi3 build: nanobind would otherwise build an ordinary module for that one Python version without a word.
+The free-threaded stable ABI of Python 3.15 (abi3t) is not supported yet.
 `apiary_find_backend()` asks for the `Development.SABIModule` it links against.
 Without that target nanobind quietly builds an ordinary per-version extension, so the helpers refuse the combination on Python 3.12 and newer.
 The generated code compiles under `Py_LIMITED_API`; the examples are built and run that way.
@@ -790,7 +806,7 @@ src/
   Properties.hpp/.cpp   Post-IR pass that walks each class's methods
                         and collapses @getter/@setter pairs into
                         BoundClass.properties.
-  Emitter.hpp/.cpp      IR -> pybind11 C++ (or nanobind, via
+  Emitter.hpp/.cpp      IR -> nanobind C++ (or pybind11, via
                         ``--target``). Two output modes:
                         PYBIND11_MODULE(name, m) (standalone fixtures /
                         goldens) or void register_<Module>(py::module_ &m)

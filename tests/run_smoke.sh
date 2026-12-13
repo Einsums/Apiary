@@ -138,9 +138,9 @@ assert_contains inheritance 'Use ``len\(tensor\)`` instead\.'                   
 # Both spellings must select the same declarations. This reproduces on any
 # platform (the mismatch is what matters, not which side has the backslash), so
 # it guards the Windows behavior from Linux and macOS too.
-fwd="$("${TOOL}" --module einsums --register-function reg --source-include 'fixtures/simple_class.hpp' \
+fwd="$("${TOOL}" --target pybind11 --module einsums --register-function reg --source-include 'fixtures/simple_class.hpp' \
     "${FIXTURE_DIR}/simple_class.hpp" -- -std=c++20 -nostdinc++ "-I${INCLUDE_DIR}" 2>/dev/null || true)"
-bwd="$("${TOOL}" --module einsums --register-function reg --source-include 'fixtures\simple_class.hpp' \
+bwd="$("${TOOL}" --target pybind11 --module einsums --register-function reg --source-include 'fixtures\simple_class.hpp' \
     "${FIXTURE_DIR}/simple_class.hpp" -- -std=c++20 -nostdinc++ "-I${INCLUDE_DIR}" 2>/dev/null || true)"
 assert_contains source_include_fwd 'py::class_' "${fwd}"
 assert_contains source_include_bwd 'py::class_' "${bwd}"
@@ -185,5 +185,49 @@ if ! "${TOOL}" --register-function reg --module einsums --output "${empty_out}" 
 fi
 [[ -f "${empty_out}" ]] || { echo "FAIL: --allow-empty should still write the TU" >&2; exit 1; }
 rm -f "${empty_out}" "${empty_out}.err"
+
+# ---- the command line ------------------------------------------------------
+fx=("${FIXTURE_DIR}/simple_class.hpp" -- -std=c++20 -nostdinc++ "-I${INCLUDE_DIR}")
+
+# The exit status and stderr of one run that must be refused before parsing.
+refused() {
+    local label="$1" pattern="$2"; shift 2
+    local err rc
+    err="$("${TOOL}" "$@" 2>&1 >/dev/null)" && rc=0 || rc=$?
+    [[ ${rc} -eq 2 ]] || { echo "FAIL ${label}: exit ${rc}, expected 2" >&2; printf '%s\n' "${err}" >&2; exit 1; }
+    assert_contains "${label}" "${pattern}" "${err}"
+}
+
+# nanobind is the default library, and pybind11 is one flag away.
+out="$("${TOOL}" --module smoke "${fx[@]}" 2>/dev/null)"
+assert_contains default_target 'NB_MODULE\(smoke, m\)' "${out}"
+out="$("${TOOL}" --target pybind11 --module smoke "${fx[@]}" 2>/dev/null)"
+assert_contains pybind11_target 'PYBIND11_MODULE\(smoke, m[,)]' "${out}"
+
+# A binding or a docs JSON names its module; nothing defaults it.
+refused no_module '--module is required' "${fx[@]}"
+refused no_module_docs '--module is required' --emit-docs-json "${fx[@]}"
+
+# Two modes at once: the first one tested used to win without a word.
+refused two_modes 'choose one of --dump-ir and --emit-docs-json' --dump-ir --emit-docs-json "${fx[@]}"
+refused three_modes 'choose one of --report-defs, --emit-cpp-docs-json and --dump-ir' \
+    --report-defs --emit-cpp-docs-json --module m -dump-ir "${fx[@]}"
+refused early_mode 'choose one of --list-diagnostics and --print-resource-dir' \
+    --list-diagnostics --print-resource-dir
+# Turned off explicitly, a mode is not a mode; after --, a flag is clang's.
+"${TOOL}" --dump-ir=false --emit-docs-json --module m "${fx[@]}" >/dev/null 2>&1 \
+    || { echo "FAIL: --dump-ir=false counted as a mode" >&2; exit 1; }
+"${TOOL}" --dump-ir "${FIXTURE_DIR}/simple_class.hpp" -- -std=c++20 -nostdinc++ "-I${INCLUDE_DIR}" -DX=--emit-docs-json \
+    >/dev/null 2>&1 || { echo "FAIL: a compiler argument after -- counted as a mode" >&2; exit 1; }
+
+# An option the mode does not read is refused, not dropped.
+refused stub_with_docs '--stub-output does nothing with --emit-docs-json' \
+    --emit-docs-json --module m --stub-output x.pyi "${fx[@]}"
+refused num_tu_with_dump '--num-tu does nothing with --dump-ir' --dump-ir --num-tu 2 "${fx[@]}"
+refused module_with_dump '--module does nothing with --dump-ir' --dump-ir --module m "${fx[@]}"
+refused undocumented_with_binding '--report-undocumented does nothing when emitting a binding' \
+    --module m --report-undocumented "${fx[@]}"
+refused register_with_report '--register-function does nothing with --report-defs' \
+    --report-defs --register-function reg "${fx[@]}"
 
 echo "OK: all Phase-2 fixtures pass"

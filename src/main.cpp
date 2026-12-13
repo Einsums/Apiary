@@ -3,21 +3,24 @@
 // Licensed under the MIT License. See LICENSE.txt in the project root for license information.
 //----------------------------------------------------------------------------------------------
 
-// apiary — Phase 3 driver.
+// The apiary command-line driver.
 //
 // Walks the headers given on the command line, builds a Module IR, and
-// emits a pybind11 binding TU. The output is post-clang-format using the
-// project's .clang-format if reachable from the output path; otherwise
-// LLVM style.
+// emits a binding TU for the selected library (nanobind unless --target says
+// otherwise), optionally with a stub. The output is run through clang-format
+// using the project's .clang-format if reachable from the output path;
+// otherwise LLVM style.
 //
 // Invocation:
 //     apiary --module <name> --output <path> <header>... [-- <args>]
 //     apiary --module <name> --output <path> -p <build-dir> <header>...
 //
-// Without --output, the formatted source is written to stdout. Without
-// --module, "einsums" is used.
+// Without --output, the formatted source is written to stdout. One mode flag
+// at most (--dump-ir, --emit-docs-json, ...) replaces the binding with
+// another output.
 
 #include <algorithm>
+#include <array>
 #include <map>
 #include <string>
 #include <string_view>
@@ -54,8 +57,11 @@ namespace {
 // NOLINTBEGIN(cert-err58-cpp,bugprone-throwing-static-initialization)
 llvm::cl::OptionCategory g_tool_category("apiary options");
 
-llvm::cl::opt<std::string> g_module_name("module", llvm::cl::desc("Python module name (PYBIND11_MODULE arg)"),
-                                         llvm::cl::cat(g_tool_category), llvm::cl::init("einsums"));
+llvm::cl::opt<std::string> g_module_name("module",
+                                         llvm::cl::desc("The Python module the bindings belong to: the name of the module "
+                                                        "block, the stub's banner and the docs JSON's import name. "
+                                                        "Required to emit a binding or a docs JSON."),
+                                         llvm::cl::cat(g_tool_category), llvm::cl::init(""));
 
 llvm::cl::opt<std::string> g_output_path("output", llvm::cl::desc("Generated .cpp output path (default: stdout)"),
                                          llvm::cl::cat(g_tool_category), llvm::cl::init(""));
@@ -66,7 +72,7 @@ llvm::cl::opt<std::string> g_stub_output("stub-output",
                                                         "the stub is written here. Without --stub-output no stub is produced."),
                                          llvm::cl::cat(g_tool_category), llvm::cl::init(""));
 
-llvm::cl::opt<bool> g_dump_ir("dump-ir", llvm::cl::desc("Dump the parsed IR instead of emitting pybind11 (Phase 2 mode)"),
+llvm::cl::opt<bool> g_dump_ir("dump-ir", llvm::cl::desc("Write the parsed IR, for debugging apiary, instead of a binding."),
                               llvm::cl::cat(g_tool_category), llvm::cl::init(false));
 
 llvm::cl::opt<bool> g_allow_empty("allow-empty",
@@ -90,8 +96,8 @@ llvm::cl::opt<bool> g_print_resource_dir(
 
 llvm::cl::opt<bool> g_emit_cpp_docs_json("emit-cpp-docs-json",
                                          llvm::cl::desc("Emit a documentation JSON of the full PUBLIC C++ API of the "
-                                                        "module headers (Option 2 — replaces Doxygen/Breathe). Walks all "
-                                                        "documented public declarations, not just annotated ones. Same "
+                                                        "module headers, in place of Doxygen. Walks all documented public "
+                                                        "declarations, not just annotated ones. Same "
                                                         "JSON shape as --emit-docs-json; the C++ renderer uses the C++ "
                                                         "types (return_type/params) and emits cpp-domain directives."),
                                          llvm::cl::cat(g_tool_category), llvm::cl::init(false));
@@ -117,7 +123,7 @@ llvm::cl::opt<bool> g_report_undocumented_references(
 
 llvm::cl::opt<bool> g_emit_docs_json("emit-docs-json",
                                      llvm::cl::desc("Emit a documentation-oriented JSON description of the Python-facing "
-                                                    "surface instead of pybind11. Consumed by the docs generator; see "
+                                                    "surface instead of a binding. Consumed by the docs generator; see "
                                                     "DocsJson.hpp for the schema. Honors --module for the recorded import "
                                                     "name and --output for the destination (default: stdout)."),
                                      llvm::cl::cat(g_tool_category), llvm::cl::init(false));
@@ -128,29 +134,20 @@ llvm::cl::list<std::string> g_source_includes("source-include",
                                                              "name the C++ types they bind."),
                                               llvm::cl::cat(g_tool_category));
 
-llvm::cl::opt<apiary::Target>
-    g_target("target", llvm::cl::desc("Binding library to emit code against"),
-             llvm::cl::values(clEnumValN(apiary::Target::Pybind11, "pybind11", "pybind11 (default)"),
-                              clEnumValN(apiary::Target::Nanobind, "nanobind", "nanobind")),
-             llvm::cl::cat(g_tool_category), llvm::cl::init(apiary::Target::Pybind11));
-
-llvm::cl::opt<int> g_max_defs_per_tu("max-defs-per-tu",
-                                     llvm::cl::desc("When > 0, split the generated binding TU into several smaller "
-                                                    "TUs, each holding at most ~N binding statements (.def/.value/...). "
-                                                    "Shards are written next to --output as '<stem>.shard<k><ext>' and a "
-                                                    "dispatcher in shard 0 calls them in order, so consumers still call "
-                                                    "one register symbol. Keeps heavily-instantiated modules from "
-                                                    "exhausting compiler memory. 0 (default) emits a single TU."),
-                                     llvm::cl::cat(g_tool_category), llvm::cl::init(0));
+llvm::cl::opt<apiary::Target> g_target("target", llvm::cl::desc("Binding library to emit code against"),
+                                       llvm::cl::values(clEnumValN(apiary::Target::Nanobind, "nanobind", "nanobind (default)"),
+                                                        clEnumValN(apiary::Target::Pybind11, "pybind11", "pybind11")),
+                                       llvm::cl::cat(g_tool_category), llvm::cl::init(apiary::Target::Nanobind));
 
 llvm::cl::opt<int> g_num_tu("num-tu",
                             llvm::cl::desc("When > 1, split the generated binding TU into exactly N smaller TUs, "
-                                           "balanced by binding-statement count. Same output shape as "
-                                           "--max-defs-per-tu ('<stem>.shard<k><ext>' plus a dispatcher in shard 0), "
-                                           "but the file names follow from N alone, so a build system can declare "
-                                           "them without running apiary first. Shards past the last unit are emitted "
-                                           "empty to keep the count exact. Mutually exclusive with "
-                                           "--max-defs-per-tu. 0 (default) emits a single TU."),
+                                           "balanced by binding-statement count, so a heavily instantiated module "
+                                           "does not exhaust the compiler's memory. Shards are written next to "
+                                           "--output as '<stem>.shard<k><ext>', and a dispatcher in shard 0 calls "
+                                           "them in order, so consumers still call one register symbol. The file "
+                                           "names follow from N alone, so a build system can declare them without "
+                                           "running apiary first. Shards past the last unit are emitted empty to "
+                                           "keep the count exact. 0 or 1 (default) emits a single TU."),
                             llvm::cl::cat(g_tool_category), llvm::cl::init(0));
 
 llvm::cl::opt<bool> g_no_format("no-format",
@@ -163,16 +160,9 @@ llvm::cl::opt<bool> g_no_format("no-format",
 llvm::cl::opt<bool> g_report_defs("report-defs",
                                   llvm::cl::desc("Print to stdout the number of binding statements (.def/.value/...) "
                                                  "this module would emit, the emit-unit count, and the largest single "
-                                                 "unit, then exit without emitting. Use it to pick a --max-defs-per-tu "
-                                                 "budget: a shard can never be smaller than the largest unit."),
+                                                 "unit, then exit without emitting. Use it to pick --num-tu: a shard "
+                                                 "can never be smaller than the largest unit."),
                                   llvm::cl::cat(g_tool_category), llvm::cl::init(false));
-
-llvm::cl::opt<bool> g_plan("plan",
-                           llvm::cl::desc("Print (to stdout, one per line) the shard output paths --max-defs-per-tu "
-                                          "would produce for these headers, then exit without emitting. Lets a build "
-                                          "system learn the generated filenames at configure time. Requires "
-                                          "--max-defs-per-tu and --output."),
-                           llvm::cl::cat(g_tool_category), llvm::cl::init(false));
 
 llvm::cl::list<std::string> g_diagnostic("diagnostic",
                                         llvm::cl::desc("Set one diagnostic check's severity as <check>=<severity>, where "
@@ -189,11 +179,10 @@ llvm::cl::opt<bool> g_list_diagnostics("list-diagnostics",
                                        llvm::cl::cat(g_tool_category), llvm::cl::init(false));
 
 llvm::cl::opt<std::string> g_register_fn("register-function",
-                                         llvm::cl::desc("Emit a free function with this name that takes "
-                                                        "(py::module_ &m) and registers all bindings, instead of "
-                                                        "emitting a PYBIND11_MODULE block. Used by the "
-                                                        "einsums_add_module autogen path so per-module TUs can be "
-                                                        "aggregated under a single ``import einsums``."),
+                                         llvm::cl::desc("Emit a free function with this name that takes the module "
+                                                        "object and registers all bindings, instead of emitting the "
+                                                        "module block, so several binding TUs can be gathered into "
+                                                        "one Python module (apiary_aggregate_extension)."),
                                          llvm::cl::cat(g_tool_category), llvm::cl::init(""));
 // NOLINTEND(cert-err58-cpp,bugprone-throwing-static-initialization)
 
@@ -391,6 +380,80 @@ int write_output(std::string const &content) {
     return write_file(g_output_path, content);
 }
 
+// The flags that each replace the binding with another output. A run does one
+// of them, or emits the binding when none is given.
+constexpr std::array<std::string_view, 6> mode_flags{"dump-ir",     "emit-docs-json",   "emit-cpp-docs-json",
+                                                     "report-defs", "list-diagnostics", "print-resource-dir"};
+
+/// @brief The mode flags @p argv turns on, each named once, in the order given.
+///
+/// Read from the raw arguments rather than the parsed options because two of
+/// the modes are answered before the parser runs (it insists on a source
+/// path). Stops at ``--``, after which the arguments are the compiler's. A
+/// flag given an explicit false value (``--dump-ir=false``) is off.
+std::vector<std::string_view> mode_flags_given(int argc, char const **argv) {
+    std::vector<std::string_view> given;
+    for (int i = 1; i < argc; ++i) {
+        std::string_view arg{argv[i]};
+        if (arg == "--") {
+            break;
+        }
+        if (arg.size() < 2 || arg.front() != '-') {
+            continue;
+        }
+        arg.remove_prefix(arg.substr(0, 2) == "--" ? 2 : 1);
+        std::string_view value;
+        if (std::size_t const eq = arg.find('='); eq != std::string_view::npos) {
+            value = arg.substr(eq + 1);
+            arg   = arg.substr(0, eq);
+        }
+        bool const off   = value == "false" || value == "FALSE" || value == "False" || value == "0";
+        bool const known = std::find(mode_flags.begin(), mode_flags.end(), arg) != mode_flags.end();
+        if (known && !off && std::find(given.begin(), given.end(), arg) == given.end()) {
+            given.push_back(arg);
+        }
+    }
+    return given;
+}
+
+/// @brief Refuse the options that the run's mode would ignore.
+///
+/// Each mode reads only some of the output options, and one it does not read
+/// used to be dropped without a word (``--stub-output`` beside
+/// ``--emit-docs-json`` wrote no stub). Naming the option is cheaper than the
+/// missing file it would otherwise leave someone to puzzle over.
+/// @param mode The mode flag given, or empty for the binding.
+/// @return False, after reporting each ignored option, when there is one.
+bool options_fit_mode(std::string_view mode) {
+    struct Use {
+        std::string_view              name;
+        llvm::cl::Option const       &option;
+        std::vector<std::string_view> modes; // "" is the binding
+    };
+    std::array<Use, 10> const uses{{
+        {"output", g_output_path, {"", "dump-ir", "emit-docs-json", "emit-cpp-docs-json"}},
+        {"module", g_module_name, {"", "emit-docs-json", "emit-cpp-docs-json", "report-defs"}},
+        {"target", g_target, {"", "report-defs"}},
+        {"stub-output", g_stub_output, {""}},
+        {"num-tu", g_num_tu, {""}},
+        {"no-format", g_no_format, {""}},
+        {"allow-empty", g_allow_empty, {""}},
+        {"register-function", g_register_fn, {""}},
+        {"report-undocumented", g_report_undocumented, {"emit-cpp-docs-json"}},
+        {"report-undocumented-references", g_report_undocumented_references, {"emit-cpp-docs-json"}},
+    }};
+    bool                      fits = true;
+    for (Use const &use : uses) {
+        if (use.option.getNumOccurrences() == 0 || std::find(use.modes.begin(), use.modes.end(), mode) != use.modes.end()) {
+            continue;
+        }
+        llvm::errs() << "apiary: --" << use.name << " does nothing "
+                     << (mode.empty() ? std::string{"when emitting a binding"} : "with --" + std::string{mode}) << ".\n";
+        fits = false;
+    }
+    return fits;
+}
+
 } // namespace
 
 int main(int argc, char const **argv) {
@@ -402,28 +465,50 @@ int main(int argc, char const **argv) {
     // Answered before CommonOptionsParser, which requires at least one source
     // path: asking what the diagnostic checks ARE should not require naming a
     // header to run them against.
-    std::string const default_resource_dir = apiary::builtin_headers::default_resource_dir(argv[0]);
-    for (int i = 1; i < argc; ++i) {
-        if (std::string_view{argv[i]} == "--list-diagnostics") {
-            apiary::diag::describe_checks();
-            return 0;
+    //
+    // One mode at most: given two, the first one tested used to win and the
+    // other was dropped without a word.
+    std::vector<std::string_view> const modes = mode_flags_given(argc, argv);
+    if (modes.size() > 1) {
+        llvm::errs() << "apiary: choose one of";
+        for (std::size_t i = 0; i < modes.size(); ++i) {
+            llvm::errs() << (i == 0 ? " --" : (i + 1 == modes.size() ? " and --" : ", --")) << modes[i];
         }
-        // Also answered without a source path: the CMake helpers ask it at
-        // configure time, to pass the same headers apiary's libclang uses.
-        if (std::string_view{argv[i]} == "--print-resource-dir") {
-            llvm::outs() << default_resource_dir << "\n";
-            if (!apiary::builtin_headers::has_builtin_headers(default_resource_dir)) {
-                llvm::errs() << "apiary: no Clang builtin headers in '" << default_resource_dir << "/include'.\n";
-                return 1;
-            }
-            return 0;
+        llvm::errs() << "; each replaces the binding with a different output.\n";
+        return 2;
+    }
+    std::string_view const mode                 = modes.empty() ? std::string_view{} : modes.front();
+    std::string const      default_resource_dir = apiary::builtin_headers::default_resource_dir(argv[0]);
+    if (mode == "list-diagnostics") {
+        apiary::diag::describe_checks();
+        return 0;
+    }
+    // Also answered without a source path: the CMake helpers ask it at
+    // configure time, to pass the same headers apiary's libclang uses.
+    if (mode == "print-resource-dir") {
+        llvm::outs() << default_resource_dir << "\n";
+        if (!apiary::builtin_headers::has_builtin_headers(default_resource_dir)) {
+            llvm::errs() << "apiary: no Clang builtin headers in '" << default_resource_dir << "/include'.\n";
+            return 1;
         }
+        return 0;
     }
 
     auto expected = CommonOptionsParser::create(argc, argv, g_tool_category);
     if (!expected) {
         llvm::errs() << llvm::toString(expected.takeError());
         return 1;
+    }
+
+    // Settled before the headers are parsed, which is most of the run.
+    if (!options_fit_mode(mode)) {
+        return 2;
+    }
+    bool const names_module = mode.empty() || mode == "emit-docs-json" || mode == "emit-cpp-docs-json";
+    if (names_module && g_module_name.empty()) {
+        llvm::errs() << "apiary: --module is required: name the Python module the "
+                     << (mode.empty() ? "bindings belong to" : "documented API is imported from") << ".\n";
+        return 2;
     }
 
     // Diagnostic policy is settled before any work starts: a --diagnostic typo
@@ -534,13 +619,13 @@ int main(int argc, char const **argv) {
         opts.source_includes.push_back(p);
     }
 
-    // --report-defs: print the module's binding-statement tally and exit, so a
-    // budget for --max-defs-per-tu can be sized empirically.
+    // --report-defs: print the module's binding-statement tally and exit, so
+    // --num-tu can be chosen from the module's real size.
     if (g_report_defs) {
         apiary::DefReport const rep = apiary::report_defs(g_module, opts);
-        llvm::outs() << "apiary: module '" << g_module_name << "': " << rep.total_defs << " binding statement(s) across "
-                     << rep.unit_count << " emit unit(s); largest single unit = " << rep.max_unit_defs
-                     << " (a shard can never be smaller than this).\n";
+        llvm::outs() << "apiary: " << (g_module_name.empty() ? std::string{"this module"} : "module '" + g_module_name + "'") << ": "
+                     << rep.total_defs << " binding statement(s) across " << rep.unit_count
+                     << " emit unit(s); largest single unit = " << rep.max_unit_defs << " (a shard can never be smaller than this).\n";
         apiary::diag::print_summary();
         return (g_error_count + apiary::diag::errors()) > 0 ? 1 : 0;
     }
@@ -608,36 +693,15 @@ int main(int argc, char const **argv) {
     };
     std::vector<PendingWrite> pending;
 
-    // Sharding: when --max-defs-per-tu or --num-tu is set, the binding body
-    // is split across several smaller TUs (named off --output) so a heavily
-    // instantiated module doesn't produce one TU large enough to exhaust the
-    // compiler's memory. The two differ in who picks the shard count, and so
-    // in whether the build system can name the outputs on its own: under
-    // --num-tu it can, under --max-defs-per-tu it needs --plan, which reports
-    // the shard filenames and exits.
-    apiary::ShardSpec const shard_spec{g_max_defs_per_tu, g_num_tu};
-    if (shard_spec.sharded() || g_plan) {
-        if (g_max_defs_per_tu > 0 && g_num_tu > 0) {
-            llvm::errs() << "apiary: --max-defs-per-tu and --num-tu are mutually exclusive - one sizes the shards and "
-                            "lets the count follow, the other fixes the count.\n";
-            return 1;
-        }
+    // Sharding: under --num-tu the binding body is split across that many
+    // smaller TUs (named off --output), so a heavily instantiated module does
+    // not produce one TU large enough to exhaust the compiler's memory.
+    if (g_num_tu > 1) {
         if (g_output_path.empty()) {
-            llvm::errs() << "apiary: --max-defs-per-tu/--num-tu/--plan require --output (shard filenames are derived from it).\n";
+            llvm::errs() << "apiary: --num-tu requires --output (shard filenames are derived from it).\n";
             return 1;
         }
-        if (g_plan && !shard_spec.sharded()) {
-            llvm::errs() << "apiary: --plan requires --max-defs-per-tu > 0 or --num-tu > 1.\n";
-            return 1;
-        }
-        if (g_plan) {
-            for (std::string const &p : apiary::plan_shards(g_module, opts, shard_spec, g_output_path)) {
-                llvm::outs() << p << "\n";
-            }
-            apiary::diag::print_summary();
-            return (g_error_count + apiary::diag::errors()) > 0 ? 1 : 0;
-        }
-        for (apiary::ShardFile const &shard : apiary::emit_shards(g_module, opts, shard_spec, g_output_path)) {
+        for (apiary::ShardFile const &shard : apiary::emit_shards(g_module, opts, g_num_tu, g_output_path)) {
             pending.push_back({shard.path, shard.content});
         }
     } else {

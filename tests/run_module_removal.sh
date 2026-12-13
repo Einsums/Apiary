@@ -65,6 +65,7 @@ configure() {
         -DCMAKE_CXX_COMPILER="${CXX_}" \
         -DCMAKE_PREFIX_PATH="$(native "${PREFIX}");${pybind11_dir}" \
         -DPython_EXECUTABLE="${PY}" \
+        -DAPIARY_BACKEND=pybind11 \
         "$@" >"${WORK}/configure.log" 2>&1 \
         || { cat "${WORK}/configure.log" >&2; fail "configure $*"; }
 }

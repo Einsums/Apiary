@@ -95,8 +95,8 @@ for fx in "${FIXTURES[@]}"; do
     compare "${fx}" "${work}/f.cpp" "${work}/u.cpp" 1 generated.cpp
 
     mkdir -p "${work}/f" "${work}/u"
-    "${TOOL}" --num-tu 2 --register-function "reg_${fx}" --output "${work}/f/out.cpp" "${header}" "${flags[@]}"
-    "${TOOL}" --no-format --num-tu 2 --register-function "reg_${fx}" --output "${work}/u/out.cpp" "${header}" "${flags[@]}"
+    "${TOOL}" --num-tu 2 --module "fixture_${fx}" --register-function "reg_${fx}" --output "${work}/f/out.cpp" "${header}" "${flags[@]}"
+    "${TOOL}" --no-format --num-tu 2 --module "fixture_${fx}" --register-function "reg_${fx}" --output "${work}/u/out.cpp" "${header}" "${flags[@]}"
     for k in 0 1; do
         compare "${fx} shard ${k}" "${work}/f/out.shard${k}.cpp" "${work}/u/out.shard${k}.cpp" 0 "${work}/f/out.cpp"
     done

@@ -11,7 +11,8 @@
 #
 # P1 surface:
 #   apiary_detect_toolchain([CXX_STANDARD <n>])
-#       Probe the build compiler for the system/stdlib header search paths
+#       Probe the build compiler (in C++<n>, else CMAKE_CXX_STANDARD, else the
+#       compiler's default) for the system/stdlib header search paths
 #       libtooling needs to parse real C++ (resource-dir, conda isystem,
 #       C++ standard-library dirs), caching the result in APIARY_* variables.
 #
@@ -58,7 +59,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/ApiaryBackend.cmake")
 function(apiary_detect_toolchain)
     cmake_parse_arguments(_A "" "CXX_STANDARD" "" ${ARGN})
     if(NOT _A_CXX_STANDARD)
-        set(_A_CXX_STANDARD 17)
+        set(_A_CXX_STANDARD "${CMAKE_CXX_STANDARD}")
     endif()
 
     # The resource directory carries Clang's builtin headers (stddef.h,
@@ -183,9 +184,15 @@ function(apiary_detect_toolchain)
         # search-list banner parsed below; only the driver syntax differs. Real
         # cl.exe never emits it, so the probe simply comes back empty and falls
         # through to the warning.
-        set(_probe_flags "/std:c++${_A_CXX_STANDARD}" "/EP" "/TP" "-v")
+        set(_probe_flags "/EP" "/TP" "-v")
+        if(_A_CXX_STANDARD)
+            list(PREPEND _probe_flags "/std:c++${_A_CXX_STANDARD}")
+        endif()
     else()
-        set(_probe_flags "-std=c++${_A_CXX_STANDARD}" "-E" "-x" "c++" "-v")
+        set(_probe_flags "-E" "-x" "c++" "-v")
+        if(_A_CXX_STANDARD)
+            list(PREPEND _probe_flags "-std=c++${_A_CXX_STANDARD}")
+        endif()
     endif()
     # The SDK the project builds against, not the compiler's default. They
     # differ whenever a project pins one (conda-forge does, through
@@ -348,20 +355,74 @@ function(_apiary_collect_impl _target inc_out def_out visited_var)
     set(${visited_var} "${_local_visited}" PARENT_SCOPE)
 endfunction()
 
+# Internal: the C++ standard the headers of <targets> are compiled in, in <out_var>, or empty when
+# none of them says. The highest of the targets' own CXX_STANDARD and COMPILE_FEATURES and, through
+# their link interfaces, every INTERFACE_COMPILE_FEATURES (cxx_std_<n>) they inherit; CMake seeds
+# CXX_STANDARD from CMAKE_CXX_STANDARD, so a project that sets only that is covered.
+function(_apiary_cxx_standard out_var)
+    set(_best "")
+    set(_best_rank -1)
+    set(_queue ${ARGN})
+    set(_visited "")
+    set(_direct ${ARGN})
+    while(_queue)
+        list(POP_FRONT _queue _t)
+        if(NOT TARGET "${_t}" OR "${_t}" IN_LIST _visited)
+            continue()
+        endif()
+        list(APPEND _visited "${_t}")
+        set(_found "")
+        get_target_property(_features "${_t}" INTERFACE_COMPILE_FEATURES)
+        if(_features)
+            list(APPEND _found ${_features})
+        endif()
+        if("${_t}" IN_LIST _direct)
+            get_target_property(_std "${_t}" CXX_STANDARD)
+            if(_std)
+                list(APPEND _found "cxx_std_${_std}")
+            endif()
+            get_target_property(_own "${_t}" COMPILE_FEATURES)
+            if(_own)
+                list(APPEND _found ${_own})
+            endif()
+        endif()
+        foreach(_f IN LISTS _found)
+            # Also inside a generator expression, such as $<BUILD_INTERFACE:cxx_std_20>.
+            if(_f MATCHES "cxx_std_([0-9]+)")
+                set(_n "${CMAKE_MATCH_1}")
+                # 98 is the oldest, not the newest.
+                if(_n EQUAL 98)
+                    set(_rank 0)
+                else()
+                    set(_rank "${_n}")
+                endif()
+                if(_rank GREATER _best_rank)
+                    set(_best_rank "${_rank}")
+                    set(_best "${_n}")
+                endif()
+            endif()
+        endforeach()
+        get_target_property(_link "${_t}" INTERFACE_LINK_LIBRARIES)
+        if(_link)
+            list(APPEND _queue ${_link})
+        endif()
+    endwhile()
+    set(${out_var} "${_best}" PARENT_SCOPE)
+endfunction()
+
 # Emit the codegen custom command(s) that run apiary on one set of headers.
 #
 #   apiary_add_bindings(
 #       HEADERS         <abs header...>      # parsed by apiary (positional)
 #       SOURCE_INCLUDES <relative name...>   # --source-include each
 #       REGISTER_FUNCTION <name>             # --register-function (binding TU)
-#       MODULE          <name>               # --module: the Python module the stubs and
-#                                            # docs JSON name (missing: a warning;
-#                                            # required from 2.0)
+#       MODULE          <name>               # --module: the Python module the bindings,
+#                                            # stub and docs JSON name (required)
 #       DEPENDS_TARGETS <target...>          # usage requirements -> -I / -D
 #       OUTPUT_DIR      <dir>                # where generated files land
 #       OUTPUT_NAME     <stem>               # base filename for outputs
-#       CXX_STANDARD    <n>                  # default 17
-#       MAX_DEFS_PER_TU <n>                  # split binding into shard TUs of ~n .def's
+#       CXX_STANDARD    <n>                  # default: the DEPENDS_TARGETS' standard,
+#                                            # else CMAKE_CXX_STANDARD, else Clang's
 #       NUM_TU <n>                           # split binding into exactly n shard TUs
 #       EXTRA_FLAGS     <flag...>            # extra -I/-D/... after --
 #       EXTRA_DEPENDS   <file...>            # extra DEPENDS (e.g. Defines.hpp)
@@ -381,29 +442,21 @@ endfunction()
 # refused there, since it would otherwise surface as an undefined register
 # symbol at link time.
 #
-# MAX_DEFS_PER_TU and NUM_TU both split the generated binding into several
-# smaller TUs (``<name>_pybind.shard<k>.cpp``) so a heavily instantiated module
-# doesn't compile as one TU large enough to exhaust memory. They differ in who
-# picks the shard count, which decides whether the tool has to run before the
-# OUTPUTs can be named:
+# NUM_TU splits the generated binding into exactly n smaller TUs
+# (``<name>_nanobind.shard<k>.cpp``), balanced by binding-statement count, so a
+# heavily instantiated module doesn't compile as one TU large enough to exhaust
+# memory. The filenames follow from n alone, so nothing runs at configure time.
+# n <= 1 means a single TU. ``apiary --report-defs`` shows how finely a module
+# can be split.
 #
-#   MAX_DEFS_PER_TU <n>  sizes each shard at ~n binding statements and lets the
-#       count follow the headers. The count is discovered at configure time by
-#       running ``apiary --plan``, so the binary must ALREADY EXIST then — true
-#       under find_package(Apiary); in add_subdirectory mode the tool isn't
-#       built yet, so sharding is skipped (with a status message) and a single
-#       TU is emitted.
-#   NUM_TU <n>  fixes the count at n and balances the units across it. The
-#       filenames follow from n alone, so nothing runs at configure time and
-#       this works in add_subdirectory mode. n <= 1 means a single TU.
+# The headers are parsed in the C++ standard they are compiled in: CXX_STANDARD
+# when given, else the highest the DEPENDS_TARGETS ask for (their CXX_STANDARD,
+# or a cxx_std_<n> compile feature they or their dependencies require), else
+# CMAKE_CXX_STANDARD, else Clang's own default.
 #
 # NO_FORMAT skips the clang-format pass over the binding TU. The code is the same, only laid out as
 # the emitter writes it; for a large module that pass is most of the generation time, so a build
 # whose generated TUs only a compiler reads should set it.
-#
-# Set at most one. NUM_TU is the one to reach for when apiary is built as part
-# of the same build; MAX_DEFS_PER_TU auto-sizes but costs a configure-time run
-# of the tool over every header.
 #
 # Computes flags = APIARY_SYSTEM_FLAGS + usage-requirements(DEPENDS_TARGETS) +
 # EXTRA_FLAGS + -std, and sets the requested OUT_* variables in the caller's
@@ -427,14 +480,24 @@ function(apiary_add_bindings)
     if(NOT _A_OUTPUT_NAME)
         message(FATAL_ERROR "apiary_add_bindings: OUTPUT_NAME is required")
     endif()
-    if(NOT _A_CXX_STANDARD)
-        set(_A_CXX_STANDARD 17)
-    endif()
     if(NOT _A_MODULE)
-        message(WARNING "apiary_add_bindings(${_A_OUTPUT_NAME}): no MODULE, so its stub and docs JSON "
-            "name the module 'module'. Pass MODULE <the Python module the bindings belong to>; it will "
-            "be required in Apiary 2.0.")
-        set(_A_MODULE "module")
+        message(FATAL_ERROR "apiary_add_bindings(${_A_OUTPUT_NAME}): MODULE is required: name the Python "
+            "module the bindings belong to.")
+    endif()
+    if(_A_MAX_DEFS_PER_TU)
+        message(FATAL_ERROR "apiary_add_bindings(${_A_OUTPUT_NAME}): MAX_DEFS_PER_TU was removed in Apiary "
+            "2.0. Use NUM_TU <n>, which splits the binding into exactly n TUs; apiary --report-defs shows "
+            "how finely the module can be split.")
+    endif()
+    if(NOT _A_CXX_STANDARD)
+        _apiary_cxx_standard(_A_CXX_STANDARD ${_A_DEPENDS_TARGETS})
+    endif()
+    if(NOT _A_CXX_STANDARD)
+        set(_A_CXX_STANDARD "${CMAKE_CXX_STANDARD}")
+    endif()
+    set(_std_flag "")
+    if(_A_CXX_STANDARD)
+        set(_std_flag "-std=c++${_A_CXX_STANDARD}")
     endif()
 
     # -I from each dependency's transitive usage requirements; -D from their
@@ -466,7 +529,7 @@ function(apiary_add_bindings)
     # include roots (e.g. the unit's own source dir) take search precedence
     # over those collected from its dependencies.
     set(_compile_flags
-        -std=c++${_A_CXX_STANDARD}
+        ${_std_flag}
         ${APIARY_SYSTEM_FLAGS}
         ${_def_flags}
         ${_A_EXTRA_FLAGS}
@@ -474,7 +537,7 @@ function(apiary_add_bindings)
     )
 
     if(_A_BINDING)
-        # The base path apiary writes to. In shard mode it derives the actual
+        # The base path apiary writes to. Under NUM_TU it derives the actual
         # outputs as ``<stem>.shard<k>.cpp`` next to this; otherwise it writes
         # this exact file.
         if(_A_BACKEND STREQUAL "nanobind")
@@ -484,22 +547,14 @@ function(apiary_add_bindings)
         endif()
         set(_stub    "${_A_OUTPUT_DIR}/${_A_OUTPUT_NAME}.pyi")
 
-        # Default: a single TU. Either split mode replaces _binding_outputs
-        # with the full shard list, which is what the OUTPUTs and OUT_BINDING
-        # have to name.
+        # Default: a single TU. NUM_TU replaces _binding_outputs with the
+        # full shard list, which is what the OUTPUTs and OUT_BINDING have to
+        # name.
         set(_binding_outputs "${_binding}")
         set(_shard_flags "")
 
-        if(_A_MAX_DEFS_PER_TU AND _A_MAX_DEFS_PER_TU GREATER 0
-           AND _A_NUM_TU AND _A_NUM_TU GREATER 0)
-            message(FATAL_ERROR
-                "apiary_add_bindings(${_A_OUTPUT_NAME}): MAX_DEFS_PER_TU and NUM_TU are mutually "
-                "exclusive - one sizes the shards and lets the count follow, the other fixes the count.")
-        endif()
-
         # NUM_TU: the shard names are ``<stem>.shard<k><ext>`` for k in
-        # [0, n), which is derivable here without running anything - the
-        # reason this mode exists.
+        # [0, n), which is derivable here without running anything.
         if(_A_NUM_TU AND _A_NUM_TU GREATER 1)
             # NAME_WLE / LAST_EXT, not NAME_WE / EXT: apiary splits the base
             # name at its LAST dot, so a dotted stem has to round-trip the
@@ -514,51 +569,6 @@ function(apiary_add_bindings)
             endforeach()
             list(APPEND _shard_flags --num-tu ${_A_NUM_TU})
             message(STATUS "apiary: ${_A_OUTPUT_NAME} -> ${_A_NUM_TU} shard TU(s) (NUM_TU)")
-        endif()
-
-        if(_A_MAX_DEFS_PER_TU AND _A_MAX_DEFS_PER_TU GREATER 0)
-            # Resolve a runnable apiary binary. An ALIASED_TARGET means the
-            # in-tree executable, which isn't built yet at configure time — we
-            # can't run it, so fall back to a single TU.
-            set(_apiary_exe "")
-            if(TARGET apiary::apiary)
-                get_target_property(_apiary_alias apiary::apiary ALIASED_TARGET)
-                if(NOT _apiary_alias)
-                    get_target_property(_apiary_exe apiary::apiary LOCATION)
-                endif()
-            endif()
-
-            if(_apiary_exe AND EXISTS "${_apiary_exe}")
-                execute_process(
-                    COMMAND "${_apiary_exe}"
-                            --plan --max-defs-per-tu ${_A_MAX_DEFS_PER_TU}
-                            --target ${_A_BACKEND}
-                            --register-function ${_A_REGISTER_FUNCTION}
-                            --output "${_binding}"
-                            ${_source_includes}
-                            ${_A_HEADERS}
-                            -- ${_compile_flags}
-                    OUTPUT_VARIABLE _plan_out
-                    RESULT_VARIABLE _plan_rc
-                    ERROR_VARIABLE _plan_err
-                )
-                string(REPLACE "\r" "" _plan_out "${_plan_out}")
-                string(STRIP "${_plan_out}" _plan_out)
-                if(_plan_rc EQUAL 0 AND _plan_out)
-                    string(REPLACE "\n" ";" _binding_outputs "${_plan_out}")
-                    set(_shard_flags --max-defs-per-tu ${_A_MAX_DEFS_PER_TU})
-                    list(LENGTH _binding_outputs _nshards)
-                    message(STATUS "apiary: ${_A_OUTPUT_NAME} -> ${_nshards} shard TU(s) "
-                        "(MAX_DEFS_PER_TU=${_A_MAX_DEFS_PER_TU})")
-                else()
-                    message(WARNING "apiary: shard plan for ${_A_OUTPUT_NAME} failed "
-                        "(rc=${_plan_rc}) — emitting a single TU.\n${_plan_err}")
-                endif()
-            else()
-                message(STATUS "apiary: tool not runnable at configure time — "
-                    "${_A_OUTPUT_NAME} emitted as a single TU (MAX_DEFS_PER_TU ignored). "
-                    "Sharding needs a prebuilt apiary (find_package(Apiary)).")
-            endif()
         endif()
 
         # Built as a list first: unquoted expansion drops empty variables

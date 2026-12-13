@@ -68,63 +68,31 @@ struct ShardFile {
     std::string content;
 };
 
-/// @brief How a module's bindings are cut into shards.
+/// @brief Emit `module_`'s bindings split across `num_tu` smaller TUs.
 ///
-/// The two modes differ in who decides the shard count, which is what decides
-/// whether a build system can name the outputs without running apiary.
+/// The body is cut into exactly `num_tu` contiguous, order-preserving shards,
+/// balanced by binding-statement count; shards past the last unit are emitted
+/// empty, so the file list is always `num_tu` long and a build system can
+/// name it without running apiary. Shard 0 also carries a dispatcher (the
+/// register function, or the module macro in standalone form) that calls
+/// every `<base>__shard<k>` in order, so the ordering invariants of the
+/// single-TU path are preserved and consumers keep calling one symbol.
 ///
-/// `max_defs` sizes each shard against a statement budget and lets the count
-/// follow the module's content, so the filenames are only knowable by running
-/// the tool (see `plan_shards()`). `num_tu` fixes the count instead and
-/// balances the units across it, making the filenames derivable from N alone.
-/// Use `num_tu` when apiary is built as part of the same build and so cannot
-/// be run at configure time.
-struct ShardSpec {
-    /// Approximate per-TU budget in binding statements. Shard count follows.
-    int max_defs = 0;
-    /// Exact number of TUs to emit. Shards past the last unit are emitted
-    /// empty rather than dropped, so the file list stays exactly this long.
-    int num_tu = 0;
-
-    /// @brief Whether either mode asks for a split.
-    [[nodiscard]] bool sharded() const { return max_defs > 0 || num_tu > 0; }
-};
-
-/// @brief Emit `module_`'s bindings split across several smaller TUs.
-///
-/// The body is cut into contiguous, order-preserving shards, sized either
-/// against `spec.max_defs` or into exactly `spec.num_tu` of them. Shard 0
-/// also carries a dispatcher (the register function, or the module macro in
-/// standalone form) that calls every `<base>__shard<k>` in order, so the
-/// ordering invariants of the single-TU path are preserved and consumers keep
-/// calling one symbol.
-///
-/// When everything fits in a single shard the result is one file at
-/// `base_output_path` whose contents are byte-identical to `emit()`.
+/// When `num_tu` is 1 or less the result is one file at `base_output_path`
+/// whose contents are byte-identical to `emit()`.
 ///
 /// @param module_ The IR module to emit bindings for.
 /// @param opts Emit configuration (output shape, target, formatting path, includes).
-/// @param spec Which way to cut the body, and how finely.
+/// @param num_tu How many TUs to write.
 /// @param base_output_path The would-be single-TU path; shard names are
 ///   derived from it as `<stem>.shard<k><ext>`.
 /// @return One entry per shard, each with its destination path and contents.
-std::vector<ShardFile> emit_shards(Module const &module_, EmitOptions const &opts, ShardSpec const &spec,
-                                   std::string const &base_output_path);
+std::vector<ShardFile> emit_shards(Module const &module_, EmitOptions const &opts, int num_tu, std::string const &base_output_path);
 
-/// @brief Compute the shard output paths without emitting their contents.
-///
-/// Runs the same partition as `emit_shards()` so a build system can learn the
-/// generated filenames at configure time. Returns `{ base_output_path }` when
-/// the module fits in a single TU. Only `ShardSpec::max_defs` needs this:
-/// under `ShardSpec::num_tu` the paths follow from N without parsing anything.
-std::vector<std::string> plan_shards(Module const &module_, EmitOptions const &opts, ShardSpec const &spec,
-                                     std::string const &base_output_path);
-
-/// @brief Per-module tally of binding statements, for sizing
-/// `--max-defs-per-tu` before committing a budget.
+/// @brief Per-module tally of binding statements, for choosing `--num-tu`.
 struct DefReport {
     /// All binding statements (.def / .value / register_exception) the module
-    /// would emit — the quantity `--max-defs-per-tu` is measured against.
+    /// would emit, the quantity shards are balanced by.
     int total_defs = 0;
     /// Number of indivisible emit units (one enum, one class *instantiation*,
     /// or one free function). Sharding splits between units, never within one.
@@ -137,8 +105,8 @@ struct DefReport {
 
 /// @brief Tally binding statements for `module_` without emitting code.
 ///
-/// Uses the same units and cost metric as `emit_shards()`, so the numbers are
-/// directly comparable to a `--max-defs-per-tu` budget.
+/// Uses the same units and cost metric as `emit_shards()`, so the numbers say
+/// how finely a module can be split.
 DefReport report_defs(Module const &module_, EmitOptions const &opts);
 
 } // namespace apiary

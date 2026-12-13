@@ -88,7 +88,7 @@ for (( i = 0; i < COUNT; i++ )); do
 
     # 1. apiary must emit. --source-include makes the TU include the header it
     #    binds, which is what a real consumer's build does.
-    if ! "${TOOL}" --module fuzz_module --source-include "$(basename "${header}")" \
+    if ! "${TOOL}" --target pybind11 --module fuzz_module --source-include "$(basename "${header}")" \
             --stub-output "${stub}" "${header}" \
             -- -std=c++20 -nostdinc++ "-I${INCLUDE_DIR}" > "${gen}" 2> "${err}"; then
         report "${i}" "apiary exited non-zero" "$(cat "${err}")" "${header}"

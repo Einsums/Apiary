@@ -17,8 +17,7 @@ option(WITH_GONE "build the module that is removed later" ON)
 option(WITH_SOLO "build the solo submodule's only module" ON)
 
 find_package(Apiary REQUIRED)
-find_package(Python REQUIRED COMPONENTS Interpreter Development.Module)
-find_package(pybind11 CONFIG REQUIRED)
+apiary_find_backend()   # Python, and the library APIARY_BACKEND names
 
 add_library(demo INTERFACE)
 target_include_directories(demo INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/include")
