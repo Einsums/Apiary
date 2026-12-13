@@ -44,19 +44,6 @@ std::string translate_declarator(clang::QualType type, llvm::StringRef name, cla
 
 namespace {
 
-// Tiny C++17-compatible shims for the C++20 string-view membership
-// helpers. The codegen tool itself still builds at C++17 to keep the
-// LLVM/Clang library matrix it links against simple.
-bool sv_starts_with(std::string_view s, std::string_view prefix) {
-    return s.size() >= prefix.size() && s.substr(0, prefix.size()) == prefix;
-}
-bool sv_ends_with(std::string_view s, std::string_view suffix) {
-    return s.size() >= suffix.size() && s.substr(s.size() - suffix.size()) == suffix;
-}
-bool s_ends_with(std::string const &s, std::string_view suffix) {
-    return sv_ends_with(std::string_view{s}, suffix);
-}
-
 // Strip leading/trailing whitespace.
 std::string_view trim(std::string_view s) {
     std::size_t b = 0;
@@ -110,10 +97,10 @@ std::vector<std::string> split_template_args(std::string_view body) {
 // `std::vector` the same.
 std::optional<std::string> peel_template(std::string_view canonical, std::string_view prefix) {
     std::string_view s = canonical;
-    if (sv_starts_with(s, "::")) {
+    if (s.starts_with("::")) {
         s.remove_prefix(2);
     }
-    if (!sv_starts_with(s, prefix)) {
+    if (!s.starts_with(prefix)) {
         return std::nullopt;
     }
     s.remove_prefix(prefix.size());
@@ -187,7 +174,7 @@ std::string_view strip_qualifiers(std::string_view canonical) {
         canonical = trim(canonical);
     }
     auto strip_prefix = [&](std::string_view p) {
-        if (sv_starts_with(canonical, p)) {
+        if (canonical.starts_with(p)) {
             canonical.remove_prefix(p.size());
             canonical = trim(canonical);
             return true;
@@ -242,7 +229,7 @@ std::string translate_canonical(std::string_view canonical) {
     }
 
     // Drop any leading `::`.
-    if (sv_starts_with(canonical, "::")) {
+    if (canonical.starts_with("::")) {
         canonical.remove_prefix(2);
     }
 
@@ -253,7 +240,7 @@ std::string translate_canonical(std::string_view canonical) {
     // `std::`-prefixed cstdint typedefs that clang didn't canonicalize to a
     // builtin (e.g. `std::int64_t`, `std::size_t`). map_fundamental keys on
     // the unprefixed spelling, so retry once with `std::` removed.
-    if (sv_starts_with(canonical, "std::")) {
+    if (canonical.starts_with("std::")) {
         if (auto const py = map_fundamental(canonical.substr(5)); !py.empty()) {
             return py;
         }
@@ -262,7 +249,7 @@ std::string translate_canonical(std::string_view canonical) {
     // Standard exception types map onto Python's exception hierarchy — this
     // is an accurate translation (pybind surfaces them as Python exceptions),
     // not a fall-through to `Any`.
-    if (sv_starts_with(canonical, "std::") && s_ends_with(std::string{canonical}, "_error")) {
+    if (canonical.starts_with("std::") && canonical.ends_with("_error")) {
         return "Exception";
     }
     if (canonical == "std::exception" || canonical == "std::bad_alloc" || canonical == "std::bad_cast") {
@@ -532,7 +519,7 @@ bool strip_numeric_suffix(std::string &s) {
     // Float suffixes
     static constexpr std::array<std::string_view, 8> float_suffixes = {"f", "F", "l", "L", "f16", "f32", "f64", "f128"};
     for (auto const sfx : float_suffixes) {
-        if (s.size() > sfx.size() && s_ends_with(s, sfx)) {
+        if (s.size() > sfx.size() && s.ends_with(sfx)) {
             // Only strip if the prefix actually looks numeric (contains
             // a digit and optionally a `.`). Avoid eating identifiers
             // ending in `f` like `foof`.
@@ -558,7 +545,7 @@ bool strip_numeric_suffix(std::string &s) {
     static constexpr std::array<std::string_view, 16> int_suffixes = {"ull", "ULL", "uLL", "Ull", "llu", "LLU", "ll", "LL",
                                                                       "ul",  "UL",  "lu",  "LU",  "u",   "U",   "l",  "L"};
     for (auto const sfx : int_suffixes) {
-        if (s.size() > sfx.size() && s_ends_with(s, sfx)) {
+        if (s.size() > sfx.size() && s.ends_with(sfx)) {
             std::string_view const prefix{s.data(), s.size() - sfx.size()};
             bool                   has_digit = false;
             bool                   ok        = true;

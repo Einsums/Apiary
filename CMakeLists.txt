@@ -156,12 +156,12 @@ target_link_libraries(apiary PRIVATE
     LLVMSupport
 )
 
-# Match LLVM's own dialect floor. LLVM headers commit to C++17, and
+# C++20, above LLVM's own C++17 floor, which its headers build under too.
 # libtooling has historically been picky about RTTI. Disable RTTI to match
 # the LLVM build, otherwise downcasts via dyn_cast<> can hit ABI mismatches
 # on some platforms.
 set_target_properties(apiary PROPERTIES
-    CXX_STANDARD 17
+    CXX_STANDARD 20
     CXX_STANDARD_REQUIRED ON
     CXX_EXTENSIONS OFF
 )
