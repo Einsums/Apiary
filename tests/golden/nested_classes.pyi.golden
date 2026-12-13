@@ -24,7 +24,7 @@ class Transform:
         when this method is registered, so Item must be registered first.
         """
         ...
-    def start(self, phase: Transform.Step.Phase = ...) -> int:
+    def start(self, phase: Transform.Step.Phase = Transform.Step.Phase.Finish) -> int:
         """Start at a phase of a step."""
         ...
     class Step:

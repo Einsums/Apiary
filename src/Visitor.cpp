@@ -155,6 +155,10 @@ std::vector<BoundParam> build_params(clang::FunctionDecl const *fn, clang::ASTCo
                 if (auto const *ref = llvm::dyn_cast<clang::DeclRefExpr>(def->IgnoreParenImpCasts())) {
                     if (auto const *enumerator = llvm::dyn_cast<clang::EnumConstantDecl>(ref->getDecl())) {
                         printed = enumerator->getQualifiedNameAsString();
+                        if (auto const *owner = llvm::dyn_cast<clang::EnumDecl>(enumerator->getDeclContext())) {
+                            bp.default_enum       = owner->getQualifiedNameAsString();
+                            bp.default_enumerator = enumerator->getNameAsString();
+                        }
                     }
                 }
                 bp.default_value    = printed;

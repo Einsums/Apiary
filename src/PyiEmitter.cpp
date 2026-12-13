@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <functional>
 #include <iterator>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <unordered_map>
@@ -131,6 +132,40 @@ struct NameMap {
     // matching when the type carries template-arg sugar like
     // "::ns::Tensor<float, 2>").
     std::unordered_set<std::string> bound_class_keys;
+    // canonical C++ enum -> its enumerators' C++ names -> their Python names,
+    // for writing an enumerator default as ``Enum.MEMBER``.
+    std::unordered_map<std::string, std::unordered_map<std::string, std::string>> enumerators;
+
+    // Record a bound enum under its Python name, with its members.
+    void add_enum(std::string const &cpp, std::string const &py, BoundEnum const &e) {
+        add(cpp, py);
+        auto &members = enumerators[strip_leading_colons(cpp)];
+        for (auto const &v : e.enumerators) {
+            members.emplace(v.name, v.py_name.empty() ? v.name : v.py_name);
+        }
+    }
+
+    // The Python spelling of an enumerator of a bound enum, or nothing.
+    [[nodiscard]] std::optional<std::string> enumerator(std::string const &cpp_enum, std::string const &name) const {
+        std::string const key   = strip_leading_colons(cpp_enum);
+        auto const        owner = cpp_to_py.find(key);
+        auto const        enum_ = enumerators.find(key);
+        if (owner == cpp_to_py.end() || enum_ == enumerators.end()) {
+            return std::nullopt;
+        }
+        auto const member = enum_->second.find(name);
+        if (member == enum_->second.end()) {
+            return std::nullopt;
+        }
+        return owner->second + "." + member->second;
+    }
+
+    static std::string strip_leading_colons(std::string s) {
+        if (s.size() >= 2 && s[0] == ':' && s[1] == ':') {
+            s.erase(0, 2);
+        }
+        return s;
+    }
 
     void add(std::string const &cpp, std::string const &py) {
         std::string key = cpp;
@@ -195,11 +230,11 @@ void collect_class_names(BoundClass const &cls, NameMap &out, std::string const 
             continue;
         }
         if (!scopes_nested_enums(cls)) {
-            out.add(e.qualified_name, py_name_for(e));
+            out.add_enum(e.qualified_name, py_name_for(e), e);
             continue;
         }
         if (!cls.is_template) {
-            out.add(e.qualified_name, py_class + "." + py_name_for(e));
+            out.add_enum(e.qualified_name, py_class + "." + py_name_for(e), e);
             continue;
         }
         std::string const prefix = cls.qualified_name + "::";
@@ -221,7 +256,7 @@ void collect_enum_names(BoundEnum const &e, NameMap &out) {
     if (is_hidden(e)) {
         return;
     }
-    out.add(e.qualified_name, py_name_for(e));
+    out.add_enum(e.qualified_name, py_name_for(e), e);
 }
 
 NameMap build_name_map(Module const &module_) {
@@ -737,12 +772,25 @@ std::string resolve_type(std::string const &cpp_type, std::string const &py_type
     return resolve(py_type, names);
 }
 
+// The stub's default for parameter `p`, whose Python default reads `text`
+// once any template parameters are substituted. An enumerator of an enum
+// bound in this module is named (``Mode.Fast``); what Python cannot read
+// becomes ``...``.
+std::string stub_default(BoundParam const &p, std::string const &text, NameMap const &names) {
+    if (!p.default_enum.empty()) {
+        if (auto member = names.enumerator(p.default_enum, p.default_enumerator)) {
+            return std::move(*member);
+        }
+    }
+    return default_needs_ellipsis(text) ? std::string{"..."} : text;
+}
+
 PyParam build_param(BoundParam const &p, std::size_t slot, NameMap const &names) {
     PyParam out;
     out.name       = param_name_for(p, slot);
     out.annotation = resolve_type(p.type, p.py_type.empty() ? std::string{"Any"} : p.py_type, names);
     if (p.default_value_py) {
-        out.default_value = default_needs_ellipsis(*p.default_value_py) ? std::string{"..."} : *p.default_value_py;
+        out.default_value = stub_default(p, *p.default_value_py, names);
     }
     return out;
 }
@@ -1004,10 +1052,9 @@ std::pair<std::vector<PyParam>, std::string> resolve_instantiation_signature(Bou
         // Once a pack has expanded, the declared list no longer lines up
         // index-for-index, and an expanded element has no default anyway.
         if (!had_pack && f.params[i].default_value_py) {
-            slot.default_value = substitute_python_template_params(*f.params[i].default_value_py, f.template_param_names, values, names);
-            if (default_needs_ellipsis(slot.default_value)) {
-                slot.default_value = "...";
-            }
+            slot.default_value = stub_default(
+                f.params[i], substitute_python_template_params(*f.params[i].default_value_py, f.template_param_names, values, names),
+                names);
         }
         params.push_back(std::move(slot));
     }
@@ -1521,10 +1568,7 @@ void emit_method_signature(std::ostringstream &os, BoundMethod const &m, NameMap
         // py_type (which collapses unresolved typenames to ``Any``).
         slot.annotation = resolve_for_method(m.params[i].type, m.params[i].type_canonical);
         if (m.params[i].default_value_py) {
-            slot.default_value = subst(*m.params[i].default_value_py);
-            if (default_needs_ellipsis(slot.default_value)) {
-                slot.default_value = "...";
-            }
+            slot.default_value = stub_default(m.params[i], subst(*m.params[i].default_value_py), names);
         }
         if (widen_to_object) {
             slot.annotation = "object";

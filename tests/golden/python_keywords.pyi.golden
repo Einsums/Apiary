@@ -30,11 +30,11 @@ class with_:
     @property
     def global_(self) -> int: ...
     def __init__(self) -> None: ...
-    def is_(self, m: with_.Mode = ...) -> bool:
+    def is_(self, m: with_.Mode = with_.Mode.None_) -> bool:
         """Whether the mode is set."""
         ...
 
-def judge(v: Verdict = ...) -> Verdict:
+def judge(v: Verdict = Verdict.None_) -> Verdict:
     """The verdict, or ``v`` when it is set."""
     ...
 def yield_(from_: int, in_: int) -> int:

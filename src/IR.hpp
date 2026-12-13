@@ -117,6 +117,11 @@ struct BoundParam {
     std::optional<std::string> default_value;
     /// Python-stub form of the default value.
     std::optional<std::string> default_value_py;
+    /// When the default value is one enumerator: its enum's qualified name,
+    /// with no leading ``::``. Empty otherwise.
+    std::string default_enum;
+    /// When the default value is one enumerator: its name. Empty otherwise.
+    std::string default_enumerator;
     /// How the parameter is passed.
     ParamPassing passing = ParamPassing::Value;
     /// When the type, its reference and qualifiers removed, is a class: its

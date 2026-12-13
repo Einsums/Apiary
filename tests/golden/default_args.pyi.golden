@@ -26,16 +26,16 @@ class Solver:
         Exact = 1
 
     def __init__(self) -> None: ...
-    def run(self, mode: Solver.Mode = ...) -> None:
+    def run(self, mode: Solver.Mode = Solver.Mode.Fast) -> None:
         """Default argument naming a nested enumerator: the enum's binding must be
         emitted before this method's.
         """
         ...
 
-def arrange(layout: Layout = ...) -> None:
+def arrange(layout: Layout = Layout.ColMajor) -> None:
     """Default argument naming a namespace-scope enumerator."""
     ...
-def sort_by(order: Order = ...) -> None:
+def sort_by(order: Order = Order.Ascending) -> None:
     """Default argument naming an unscoped enumerator - which is spelled `Ascending`
     with no qualification at all. Every enum fixture used the scoped form, whose
     written spelling already carries its enum, so nothing caught that the bare

@@ -29,7 +29,7 @@ class Stream:
         Binary = 8
 
     mode: Stream.Mode
-    def __init__(self, mode: Stream.Mode = ...) -> None: ...
+    def __init__(self, mode: Stream.Mode = Stream.Mode.In) -> None: ...
 
 def bits(access: Access) -> int:
     """The raw bits of an access set."""

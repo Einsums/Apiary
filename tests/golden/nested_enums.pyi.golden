@@ -17,7 +17,7 @@ class Reference:
         ClosedShell = 1
 
     kind: Reference.Kind
-    def __init__(self, kind: Reference.Kind = ...) -> None:
+    def __init__(self, kind: Reference.Kind = Reference.Kind.SpinOrbital) -> None:
         """Make a reference of the given kind."""
         ...
 
@@ -31,7 +31,7 @@ class Transform:
         Backward = 1
 
     kind: Transform.Kind
-    def __init__(self, kind: Transform.Kind = ..., order: Transform.Order = ...) -> None: ...
+    def __init__(self, kind: Transform.Kind = Transform.Kind.Similarity, order: Transform.Order = Transform.Order.Forward) -> None: ...
     def suits(self, reference: Reference.Kind) -> bool:
         """Whether this transform suits a reference of the given kind."""
         ...
