@@ -23,7 +23,6 @@ bool directive_takes_free_form_tail(llvm::StringRef name) {
         .Case("instantiate", true)
         .Case("instantiate_member", true)
         .Case("holder", true)
-        .Case("buffer_from", true)
         .Case("buffer_protocol_std", true)
         .Case("iterator_std", true)
         .Case("index_protocol_std", true)

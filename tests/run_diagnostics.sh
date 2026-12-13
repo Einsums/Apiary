@@ -264,15 +264,13 @@ HPP
 # (a silenced check, a clean header). Under `set -e -o pipefail` either would
 # abort the run and read as a harness failure, so capture first and filter
 # after.
-# What pybind11 can bind and nanobind cannot: a second bound base, a custom
-# holder, and a buffer helper written against pybind11::buffer_info. Each is
-# refused under --target nanobind and silent under pybind11.
+# What pybind11 can bind and nanobind cannot: a second bound base and a custom
+# holder. Each is refused under --target nanobind and silent under pybind11.
 cat > "${WORK}/nanobind_limits.hpp" <<'HPP'
 #include <apiary/Annotations.hpp>
 namespace einsums::fixture {
 template <typename T>
 struct Counted {};
-struct Info {};
 struct APIARY_EXPOSE Left {
     APIARY_EXPOSE Left();
 };
@@ -284,9 +282,6 @@ struct APIARY_EXPOSE Both : Left, Right {
 };
 struct APIARY_EXPOSE APIARY_HOLDER(einsums::fixture::Counted) Shared {
     APIARY_EXPOSE Shared();
-};
-struct APIARY_EXPOSE APIARY_BUFFER_PROTOCOL APIARY_BUFFER_FROM(einsums::fixture::make_info) Legacy {
-    APIARY_EXPOSE Legacy();
 };
 } // namespace einsums::fixture
 HPP

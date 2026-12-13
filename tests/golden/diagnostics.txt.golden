@@ -60,11 +60,10 @@ apiary: 4 error(s); refusing to write the generated file.
 ### a check silenced
 
 ### what nanobind cannot express (refused under --target nanobind)
-nanobind_limits.hpp:12:22: error: apiary: class 'einsums::fixture::Both' has 2 bound base classes, but nanobind supports single inheritance only, so only 'einsums::fixture::Left' can be its Python base and 'einsums::fixture::Right' is left out of the class hierarchy. Mark the class APIARY_NO_BASES to bind it with none. [unsupported-on-target]
-nanobind_limits.hpp:15:63: error: apiary: class 'einsums::fixture::Shared' asks for holder 'einsums::fixture::Counted', but nanobind has no custom holders: it supports std::shared_ptr and std::unique_ptr only, so the class can only be bound without it. [unsupported-on-target]
-nanobind_limits.hpp:18:93: error: apiary: class 'einsums::fixture::Legacy' exports its buffer through APIARY_BUFFER_FROM(einsums::fixture::make_info), whose helper returns pybind11::buffer_info, so it cannot be used under nanobind. Describe the buffer with APIARY_BUFFER_PROTOCOL_STD instead, which works under both targets. [unsupported-on-target]
-apiary: 3 diagnostic error(s), 0 warning(s)
-apiary: 3 error(s); refusing to write the generated file.
+nanobind_limits.hpp:11:22: error: apiary: class 'einsums::fixture::Both' has 2 bound base classes, but nanobind supports single inheritance only, so only 'einsums::fixture::Left' can be its Python base and 'einsums::fixture::Right' is left out of the class hierarchy. Mark the class APIARY_NO_BASES to bind it with none. [unsupported-on-target]
+nanobind_limits.hpp:14:63: error: apiary: class 'einsums::fixture::Shared' asks for holder 'einsums::fixture::Counted', but nanobind has no custom holders: it supports std::shared_ptr and std::unique_ptr only, so the class can only be bound without it. [unsupported-on-target]
+apiary: 2 diagnostic error(s), 0 warning(s)
+apiary: 2 error(s); refusing to write the generated file.
 
 ### the same header under pybind11 (silent)
 

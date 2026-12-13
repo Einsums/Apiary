@@ -105,35 +105,20 @@
 
 /// @brief Enable the pybind11 buffer protocol for this class (required for NumPy
 /// zero-copy interop on tensor types).
-/// @note Implied by APIARY_BUFFER_FROM and APIARY_BUFFER_PROTOCOL_STD, which are what
-/// actually export a buffer; on its own it only flips the pybind11 class option, and
-/// under nanobind it does nothing.
+/// @note Implied by APIARY_BUFFER_PROTOCOL_STD, which is what actually exports a
+/// buffer; on its own it only flips the pybind11 class option, and under nanobind it
+/// does nothing.
 #define APIARY_BUFFER_PROTOCOL APIARY_DETAIL_ANNOTATE("buffer_protocol")
 
-/// @brief Designate a free function (or static member) that takes the bound type
-/// and returns ``py::buffer_info`` describing its memory layout.
-///
-/// The codegen wraps the call in a ``.def_buffer([](T &self) { return
-/// helper(self); })`` lambda. The helper is your responsibility — it has
-/// to know the concrete instantiation's element type, rank, and stride
-/// representation, and produce a valid buffer_info.
-///
-/// @code
-///     namespace einsums::pybuf {
-///         template <typename T, size_t N, typename A>
-///         pybind11::buffer_info make(GeneralTensor<T, N, A> &t);
-///     }
-///
-///     APIARY_BUFFER_PROTOCOL
-///     APIARY_BUFFER_FROM(einsums::pybuf::make)
-///     struct GeneralTensor { ... };
-/// @endcode
-///
-/// @note pybind11 only, since the helper is written against pybind11's API; under
-/// nanobind it is refused with the ``unsupported-on-target`` diagnostic. Prefer
-/// APIARY_BUFFER_PROTOCOL_STD, which works under both.
-/// @param ... the helper function name
-#define APIARY_BUFFER_FROM(...) APIARY_DETAIL_ANNOTATE("buffer_from:" #__VA_ARGS__)
+// APIARY_BUFFER_FROM, which named a helper returning pybind11::buffer_info, was
+// removed in Apiary 2.0: it put pybind11 code in the bound library and could not
+// work under nanobind. APIARY_BUFFER_PROTOCOL_STD exports the buffer under both.
+// A header that still uses it stops at that line with this message; MSVC has no
+// such pragma, so there the name is simply undefined.
+#if defined(__GNUC__) || defined(__clang__)
+#    define APIARY_BUFFER_FROM(...)                                                                                                        \
+        _Pragma("GCC error \"APIARY_BUFFER_FROM was removed in Apiary 2.0: export the buffer with APIARY_BUFFER_PROTOCOL_STD\"")
+#endif
 
 // ---------------------------------------------------------------------------
 // Plan C protocols — codegen-emitted Python protocol bindings (buffer,

@@ -1332,19 +1332,10 @@ std::string substitute_template_params(std::string const &type, TemplateArgBindi
 // The slot table is a function-local static in an immediately invoked lambda:
 // type_slots() keeps the pointer, and that keeps the emitted code one
 // expression with no names to collide across classes or instantiations.
-//
-// buffer_from names a helper returning py::buffer_info, which is pybind11 API
-// in the user's own code; nothing on the nanobind side can call it.
 void emit_nanobind_buffer_slot(llvm::raw_string_ostream &os, BoundClass const &cls, std::string const &concrete_type,
                                TemplateArgBindings const &arg_bindings, Backend const &b) {
     DirectiveView const v(cls.directives);
-    if (auto const *bf = v.first("buffer_from"); bf != nullptr && !bf->args.empty()) {
-        diag::report("unsupported-on-target", cls.location,
-                     "class '" + cls.qualified_name + "' exports its buffer through APIARY_BUFFER_FROM(" + bf->args.front() +
-                         "), whose helper returns pybind11::buffer_info, so it cannot be used under nanobind. Describe the "
-                         "buffer with APIARY_BUFFER_PROTOCOL_STD instead, which works under both targets.");
-    }
-    auto const *bps = v.first("buffer_protocol_std");
+    auto const         *bps = v.first("buffer_protocol_std");
     if (bps == nullptr || bps->args.empty()) {
         return;
     }
@@ -1825,8 +1816,7 @@ void emit_class_body(llvm::raw_string_ostream &os, BoundClass const &cls, std::s
     // APIARY_BUFFER_PROTOCOL as well only turned a missing annotation into an
     // ImportError. nanobind has no such flag; its buffer comes from a type slot
     // (emit_nanobind_buffer_slot).
-    bool const has_buffer_source = v.has("buffer_from") || v.has("buffer_protocol_std");
-    if (!b.is_nanobind() && (v.has("buffer_protocol") || has_buffer_source)) {
+    if (!b.is_nanobind() && (v.has("buffer_protocol") || v.has("buffer_protocol_std"))) {
         os << ", " << b.ns << "::buffer_protocol()";
     }
     if (b.is_nanobind()) {
@@ -1964,23 +1954,12 @@ void emit_class_body(llvm::raw_string_ostream &os, BoundClass const &cls, std::s
         emit_field(os, concrete_type, fr, b);
     }
 
-    // Buffer protocol implementations.
-    //
-    //   @buffer_from <fn>            — legacy: emits .def_buffer that calls
-    //                                   the named function (which must
-    //                                   itself return py::buffer_info — i.e.
-    //                                   user code touches pybind11 directly).
-    //   @buffer_protocol_std(...)    — Plan C: codegen synthesizes the
-    //                                   buffer-info builder from the named
-    //                                   pure-C++ accessors. User code is
-    //                                   pybind11-free.
-    //
-    // Under nanobind the buffer is a type slot on the class_<> declaration
-    // instead (emit_nanobind_buffer_slot); there is no .def_buffer.
+    // The buffer protocol, from APIARY_BUFFER_PROTOCOL_STD: the codegen
+    // synthesizes the buffer-info builder from the named pure-C++ accessors,
+    // so user code is free of the binding library. Under nanobind the buffer
+    // is a type slot on the class_<> declaration instead
+    // (emit_nanobind_buffer_slot); there is no .def_buffer.
     if (!b.is_nanobind()) {
-        if (auto const *bf = v.first("buffer_from"); bf != nullptr && !bf->args.empty()) {
-            os << "        .def_buffer([](" << concrete_type << " &self) { return " << bf->args.front() << "(self); })\n";
-        }
         if (auto const *bps = v.first("buffer_protocol_std"); bps != nullptr && !bps->args.empty()) {
             auto const fields       = parse_kv_payload(bps->args.front());
             auto const data_fn      = fields.find("data");

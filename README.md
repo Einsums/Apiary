@@ -126,8 +126,7 @@ production builds carry no overhead.
 |---|---|
 | `APIARY_HOLDER(std::shared_ptr)` | Override the pybind11 holder type. Default is `std::unique_ptr`. |
 | `APIARY_TRAMPOLINE` | Let Python subclasses override the class's virtual methods, so C++ code calling one through the object reaches the Python method. Apiary writes the trampoline, overriding each exposed virtual of the class and of its bound bases that are not class templates; a class template gets one per instantiation. An abstract class becomes constructible as a Python subclass that implements its pure virtuals, all of which must be exposed (`trampoline-abstract` otherwise). Under pybind11 the class, and every bound class in its hierarchy, is held by `py::smart_holder`, so C++ can keep a Python subclass's object through a `std::shared_ptr` or `std::unique_ptr` after Python lets go; an `APIARY_HOLDER` on the class, or `APIARY_HOLDER(std::unique_ptr)` on another class in its hierarchy, is the `invalid-trampoline` error. Under nanobind, keep one through a `std::shared_ptr`. |
-| `APIARY_BUFFER_PROTOCOL` | Flip on pybind11's buffer protocol. Pair with `BUFFER_FROM`. |
-| `APIARY_BUFFER_FROM(helper)` | Free function `helper(T&)` returning `py::buffer_info`; codegen wraps it in a `.def_buffer()` lambda. |
+| `APIARY_BUFFER_PROTOCOL` | Flip on pybind11's buffer protocol. Implied by `APIARY_BUFFER_PROTOCOL_STD`, which exports the buffer. |
 | `APIARY_IMPLICIT_FROM(Source)` | Emit `py::implicitly_convertible<Source, Class>()` after the binding. |
 | `APIARY_REPR` | Bind `__repr__` from the class's `operator<<`, else its `to_string` (chosen by the compiler; neither is a compile error). |
 | `APIARY_REPR_FROM(fn)` | Bind `__repr__` from `fn`: a member function (`self.fn()`), or a free function (`fn(self)`) returning text. |
@@ -572,11 +571,12 @@ The Python API is meant to be the same under both libraries, so Apiary also smoo
 - **Errors from a buffer export.**
   An exception thrown while exporting a buffer reaches Python as a `BufferError` whose `__cause__` is the translated exception, as with pybind11.
 
-Three things pybind11 can express and nanobind cannot are refused under `--target nanobind` with the `unsupported-on-target` diagnostic (an error by default):
+Two things pybind11 can express and nanobind cannot are refused under `--target nanobind` with the `unsupported-on-target` diagnostic (an error by default):
 
 - a class with more than one bound base (nanobind has single inheritance only);
-- a holder other than `std::shared_ptr` / `std::unique_ptr`;
-- `APIARY_BUFFER_FROM`, whose helper returns `pybind11::buffer_info` (use `APIARY_BUFFER_PROTOCOL_STD`, which works under both).
+- a holder other than `std::shared_ptr` / `std::unique_ptr`.
+
+`APIARY_BUFFER_FROM`, whose helper returned `pybind11::buffer_info`, was removed in 2.0; `APIARY_BUFFER_PROTOCOL_STD` exports a buffer under both libraries.
 
 Both libraries pass a bound class to C++ through their class caster, which limits how a parameter may take it.
 A function, method or constructor that takes one in a way its library cannot convert is refused with the `unbindable-parameter` diagnostic (an error by default) and left out of the binding, instead of making code that does not compile:

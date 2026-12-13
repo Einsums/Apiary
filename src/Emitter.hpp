@@ -15,14 +15,14 @@ namespace apiary {
 
 /// @brief Selects which Python-binding library the emitter writes against.
 ///
-/// @note Pybind11 is the default, battle-tested target.
-/// @note Nanobind is newer, ~3-5× faster compile/binary/runtime. Mostly
+/// @note Nanobind is the default: ~3-5× faster compile/binary/runtime, and the
+///   only one with a stable-ABI build. Mostly
 ///   API-compatible with pybind11 but with renamed members (``def_rw``,
 ///   ``def_prop_rw``, ``nb::rv_policy``), a different module macro
 ///   (``NB_MODULE``), and a split STL header layout. Where it differs in shape
 ///   (buffer, index and iterator protocols, exceptions, ref-qualified methods)
 ///   the emitter writes the nanobind form; what it cannot express (multiple
-///   bases, custom holders, APIARY_BUFFER_FROM) is reported as
+///   bases, custom holders) is reported as
 ///   ``unsupported-on-target``.
 enum class Target : std::uint8_t { Pybind11, Nanobind };
 

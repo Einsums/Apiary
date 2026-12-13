@@ -75,6 +75,17 @@ for mode in --emit-cpp-docs-json --emit-docs-json --dump-ir ""; do
     assert_contains "${WORK}/err" "apiary: clang reported errors parsing the input; writing nothing"
 done
 
+# ── A removed annotation stops the parse at its use, saying what replaced it ─
+cat > "${WORK}/buffer_from.hpp" <<'HPP'
+#include <apiary/Annotations.hpp>
+struct APIARY_EXPOSE APIARY_BUFFER_FROM(make_info) Legacy {
+    APIARY_EXPOSE Legacy();
+};
+HPP
+set +e; "${TOOL}" --module t "${WORK}/buffer_from.hpp" "${flags[@]}" >/dev/null 2>"${WORK}/err"; rc=$?; set -e
+[[ ${rc} -eq 1 ]] || fail "APIARY_BUFFER_FROM: exit ${rc}, expected 1"
+assert_contains "${WORK}/err" "buffer_from\.hpp:2:.*APIARY_BUFFER_FROM was removed in Apiary 2\.0: export the buffer with APIARY_BUFFER_PROTOCOL_STD"
+
 # ── --allow-parse-errors writes what clang made of it ────────────────────────
 "${TOOL}" --emit-cpp-docs-json --allow-parse-errors --module t "${WORK}/broken.hpp" "${flags[@]}" \
     >"${WORK}/allowed.json" 2>"${WORK}/err" || fail "--allow-parse-errors: exit $? after a parse error, expected 0"
