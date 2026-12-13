@@ -194,6 +194,34 @@ APIARY_EXPOSE void hold(Kept kept);
 } // namespace einsums::fixture
 HPP
 
+# Defaults of a class the module does not bind, which the binding converts as
+# it registers the function, so the module would not import: a function's, a
+# method's, and a template's whose class depends on its parameter (warned).
+# A bound class, a pointer, and a hidden function are fine (silent).
+cat > "${WORK}/unbound_defaults.hpp" <<'HPP'
+#pragma once
+#include <apiary/Annotations.hpp>
+namespace einsums::fixture {
+struct Loose {
+    int x = 0;
+};
+template <typename T>
+struct Pair {
+    T a;
+};
+struct APIARY_EXPOSE Anchor {
+    APIARY_EXPOSE Anchor();
+    APIARY_EXPOSE void move_to(Loose where = Loose{});
+};
+APIARY_EXPOSE void place(Loose where = Loose{});
+template <typename T>
+APIARY_EXPOSE APIARY_INSTANTIATE_AS("shift", double) void shift(Pair<T> by = Pair<T>{});
+APIARY_EXPOSE void moor(Anchor at = Anchor{});
+APIARY_EXPOSE void point_at(Loose const *where = nullptr);
+APIARY_EXPOSE APIARY_HIDE void tucked(Loose where = Loose{});
+} // namespace einsums::fixture
+HPP
+
 # Docs-mode reports. A documented signature that names an undocumented type has
 # nothing to resolve that name to in the C++ reference; the reference report
 # must name it (and the documented entity that refers to it), and must stay
@@ -363,6 +391,9 @@ collect() {
     echo
     echo "### parameters nanobind cannot convert (refused; it takes a class by rvalue reference)"
     collect_path "${WORK}/unbindable_parameters.hpp" --target nanobind
+    echo
+    echo "### defaults of a class the module does not bind (warned)"
+    collect_path "${WORK}/unbound_defaults.hpp"
     echo
     echo "### a check silenced"
     collect qualifiers.hpp --diagnostic=moved-from-self=ignored

@@ -57,6 +57,12 @@ unbindable_parameters.hpp:23:24: error: apiary: the method 'einsums::fixture::Ke
 apiary: 4 diagnostic error(s), 0 warning(s)
 apiary: 4 error(s); refusing to write the generated file.
 
+### defaults of a class the module does not bind (warned)
+unbound_defaults.hpp:15:20: warning: apiary: the default of parameter 'where' of 'einsums::fixture::place' is a 'einsums::fixture::Loose', a class this module does not bind. The binding converts a default when it registers the function, so the module will not import unless another module of the extension binds the class first. [unbound-default]
+unbound_defaults.hpp:17:59: warning: apiary: the default of parameter 'by' of 'einsums::fixture::shift' is a 'einsums::fixture::Pair<T>', a class this module does not bind. The binding converts a default when it registers the function, so the module will not import unless another module of the extension binds the class first. [unbound-default]
+unbound_defaults.hpp:13:24: warning: apiary: the default of parameter 'where' of 'einsums::fixture::Anchor::move_to' is a 'einsums::fixture::Loose', a class this module does not bind. The binding converts a default when it registers the function, so the module will not import unless another module of the extension binds the class first. [unbound-default]
+apiary: 0 diagnostic error(s), 3 warning(s)
+
 ### a check silenced
 
 ### what nanobind cannot express (refused under --target nanobind)

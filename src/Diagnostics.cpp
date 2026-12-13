@@ -58,6 +58,10 @@ std::vector<Check> &registry() {
         {"unbindable-parameter", Severity::Error,
          "a parameter the binding library cannot convert (a move-only class by value, or under pybind11 a class by rvalue reference); "
          "the function is left out"},
+        // A warning: another module of the extension may bind the class.
+        {"unbound-default", Severity::Warning,
+         "a default argument of a class the module does not bind, which the binding converts when it registers the function; "
+         "the module does not import unless another module binds the class first"},
         {"unresolved-pickle", Severity::Error, "APIARY_PICKLE names functions that are not there; the class does not pickle"},
         {"unsupported-opaque", Severity::Error,
          "APIARY_OPAQUE on an alias of a type other than std::vector, std::map or std::unordered_map; it is not bound"},

@@ -586,6 +586,10 @@ A function, method or constructor that takes one in a way its library cannot con
 
 A type Apiary does not bind, such as `std::string` or one with a caster of its own, is not judged.
 
+A default argument is converted to a Python object when its function is registered, so a default of a class the module does not bind leaves a module that fails on import.
+The `unbound-default` diagnostic (a warning by default) reports one, unless its type is in `std::` or is a pointer.
+It is a warning because another module of the same extension may bind the class: then that module has to be registered first.
+
 nanobind 3.0 or newer is required, and `apiary_find_backend` and the module helpers refuse an older one.
 The 2.x headers call `alloca` from `nb_call.h` without declaring it under `Py_LIMITED_API` (2.8 fails to compile; 2.9 through 2.15 carry the same call), so 2.x cannot give a stable-ABI build, and a 2.x extension cannot share types with a 3.x one in any case.
 The generated code is tested against 3.0.1 and 3.1.

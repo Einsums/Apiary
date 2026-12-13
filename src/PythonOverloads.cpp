@@ -950,7 +950,84 @@ void filter_parameters(std::vector<BoundClass> &classes, UnbindableParameters co
 
 } // namespace
 
+// The class a parameter's default is converted to, as class_key spells it, when
+// it is a class in no namespace the binding library converts by itself;
+// empty otherwise. A type that depends on a template parameter gives its class
+// template's name.
+std::string default_class(BoundParam const &p) {
+    if (!p.default_value) {
+        return {};
+    }
+    std::string type = p.class_type;
+    if (type.empty()) {
+        // A dependent type: only a class template's specialization counts.
+        type = p.type_canonical.empty() ? p.type : p.type_canonical;
+        if (type.find('<') == std::string::npos) {
+            return {};
+        }
+        for (std::string_view const affix : {"const ", "volatile "}) {
+            while (type.compare(0, affix.size(), affix) == 0) {
+                type.erase(0, affix.size());
+            }
+        }
+        while (!type.empty() && (type.back() == '&' || type.back() == ' ' || type.back() == '*')) {
+            if (type.back() == '*') {
+                return {}; // a pointer's default is a pointer
+            }
+            type.pop_back();
+        }
+    }
+    if (type.compare(0, 2, "::") == 0) {
+        type.erase(0, 2);
+    }
+    if (type.compare(0, 5, "std::") == 0) {
+        return {};
+    }
+    return class_key(type);
+}
+
+// NOLINTNEXTLINE(misc-no-recursion)
+void report_unbound_defaults(std::vector<BoundParam> const &params, BoundEntityCommon const &fn, std::set<std::string> const &bound) {
+    if (hidden(fn)) {
+        return;
+    }
+    for (BoundParam const &p : params) {
+        std::string const cls = default_class(p);
+        if (!cls.empty() && bound.count(cls) == 0U) {
+            diag::report("unbound-default", fn.location,
+                         "the default of parameter '" + p.name + "' of '" + fn.qualified_name + "' is a '" + p.type +
+                             "', a class this module does not bind. The binding converts a default when it registers the function, "
+                             "so the module will not import unless another module of the extension binds the class first.");
+        }
+    }
+}
+
+// NOLINTNEXTLINE(misc-no-recursion)
+void report_unbound_defaults(std::vector<BoundClass> const &classes, std::set<std::string> const &bound) {
+    for (BoundClass const &cls : classes) {
+        if (cls.is_external || hidden(cls)) {
+            continue;
+        }
+        for (BoundMethod const &m : cls.ctors) {
+            if (!m.is_deleted && !left_out_by_nocopy_nomove(cls, m)) {
+                report_unbound_defaults(m.params, m, bound);
+            }
+        }
+        for (BoundMethod const &m : cls.methods) {
+            report_unbound_defaults(m.params, m, bound);
+        }
+        report_unbound_defaults(cls.nested_classes, bound);
+    }
+}
+
 void report_unbindable_parameters(Module &module_, bool nanobind) {
+    std::set<std::string> bound;
+    collect_bound_types(module_.classes, bound);
+    for (BoundFunction const &f : module_.functions) {
+        report_unbound_defaults(f.params, f, bound);
+    }
+    report_unbound_defaults(module_.classes, bound);
+
     UnbindableParameters const check(module_, nanobind);
     auto const                 drop = std::remove_if(module_.functions.begin(), module_.functions.end(),
                                                      [&](BoundFunction const &f) { return check.refuse(f, f.params, "the function"); });
